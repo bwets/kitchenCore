@@ -35,6 +35,30 @@ public class DropResolverTests
     }
 
     [Fact]
+    public void A_dish_dropped_on_an_untitled_meal_fills_it_keeping_its_people_and_leaving_its_own()
+    {
+        var plan = DropResolver.Resolve(
+            [
+                new MenuDayRecord(new DateOnly(2026, 3, 2), [new SlotEntry("dinner", new MenuEntry { Title = "Chili", Eaters = ["G"] })]),
+                new MenuDayRecord(new DateOnly(2026, 3, 3), [new SlotEntry("dinner", new MenuEntry { Title = string.Empty, Eaters = ["A", "O", "C"] })]),
+            ],
+            new DateOnly(2026, 3, 2), "dinner", 0,
+            new DateOnly(2026, 3, 3), "dinner",
+            copy: false, mode: null);
+
+        // No question asked, and no duplicate: the placeholder is filled.
+        Assert.True(plan.Ok, plan.Error);
+        var landed = Assert.Single(plan.Days.Single(d => d.Date == new DateOnly(2026, 3, 3)).ForSlot("dinner")).Entry;
+        Assert.Equal("Chili", landed.Title);
+        Assert.Equal(["A", "O", "C"], landed.Eaters);
+
+        // Where it came from, the people stay, waiting for another dish.
+        var left = Assert.Single(plan.Days.Single(d => d.Date == new DateOnly(2026, 3, 2)).ForSlot("dinner")).Entry;
+        Assert.Equal(string.Empty, left.Title);
+        Assert.Equal(["G"], left.Eaters);
+    }
+
+    [Fact]
     public void Dropping_on_an_occupied_slot_without_a_mode_is_refused()
     {
         // The UI must ask. Guessing here would be the silent overwrite the whole

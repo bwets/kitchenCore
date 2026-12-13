@@ -61,6 +61,14 @@ public sealed class ShoppingWeekRecord
 
     public string? Channel { get; set; }
 
+    /// <summary>
+    /// "yyyy-MM-dd": first and last day of meals this trip buys for. Optional;
+    /// without them it covers its delivery day up to the day before the next delivery.
+    /// </summary>
+    public string? From { get; set; }
+
+    public string? To { get; set; }
+
     public List<ShoppingItemRecord> Items { get; set; } = [];
 }
 
@@ -208,7 +216,9 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
         {
             var trip = TripFor(week, weeks);
 
-            if (InRange(trip.Order.At) || InRange(trip.Delivery.At))
+            // Or whose meals are on screen, so the menu can pick it as the session
+            // it is planning for even when neither moment falls in the range.
+            if (InRange(trip.Order.At) || InRange(trip.Delivery.At) || (trip.CoversFrom <= to && trip.CoversTo >= from))
             {
                 trips.Add(trip);
             }
@@ -289,6 +299,11 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
             record.Delivery = update.Delivery.ToString(MomentFormat, CultureInfo.InvariantCulture);
             record.Placed = update.Placed ? true : null;
             record.Channel = string.IsNullOrWhiteSpace(update.Channel) ? null : update.Channel.Trim();
+
+            // Only a whole span is kept: half of one would be a guess about the other half.
+            var span = update is { CoversFrom: { } from, CoversTo: { } to } && to >= from;
+            record.From = span ? update.CoversFrom!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+            record.To = span ? update.CoversTo!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
             return ShoppingRefusal.None;
         }, cancellationToken);
 
@@ -300,6 +315,8 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
             record.Delivery = null;
             record.Placed = null;
             record.Channel = null;
+            record.From = null;
+            record.To = null;
             return ShoppingRefusal.None;
         }, cancellationToken);
 
@@ -532,10 +549,33 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
     }
 
     /// <summary>
-    /// A week's trip: its own dates if it has them, else the nearest earlier
-    /// week's moved forward by whole weeks, else the configured rhythm.
+    /// A week's trip with the meals it buys for: the span set on the week, or
+    /// from its delivery day to the day before the next trip's delivery.
     /// </summary>
     private ShoppingTrip TripFor(DateOnly week, IReadOnlyDictionary<DateOnly, ShoppingWeekRecord> weeks)
+    {
+        var trip = MomentsFor(week, weeks);
+        var own = weeks.GetValueOrDefault(week);
+
+        if (ParseDay(own?.From) is { } from && ParseDay(own?.To) is { } to && to >= from)
+        {
+            return trip with { CoversFrom = from, CoversTo = to, CoverageSet = true };
+        }
+
+        var next = MomentsFor(week.AddDays(7), weeks);
+        var end = next.Delivery.Date.AddDays(-1);
+
+        return trip with { CoversFrom = trip.Delivery.Date, CoversTo = end < trip.Delivery.Date ? trip.Delivery.Date : end };
+    }
+
+    private static DateOnly? ParseDay(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    /// <summary>
+    /// A week's order and delivery: its own dates if it has them, else the nearest
+    /// earlier week's moved forward by whole weeks, else the configured rhythm.
+    /// </summary>
+    private ShoppingTrip MomentsFor(DateOnly week, IReadOnlyDictionary<DateOnly, ShoppingWeekRecord> weeks)
     {
         var own = weeks.GetValueOrDefault(week);
 

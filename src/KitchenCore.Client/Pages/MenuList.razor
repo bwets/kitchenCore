@@ -135,7 +135,7 @@
                                                     data-drag-index="@(Editable ? index : null)"
                                                     data-drag-title="@(Editable ? entry.Title : null)"
                                                     @onclick="() => OnEdit(new MenuEntryRef(day.Date, slot.Key, index, entry))">
-                                                @entry.Title
+                                                @(string.IsNullOrWhiteSpace(entry.Title) ? L["Entry_Untitled"].Value : entry.Title)
                                             </button>
                                         }
 

@@ -198,6 +198,63 @@ public class MenuYamlTests
     }
 
     [Fact]
+    public void Who_is_eating_and_the_cart_tick_round_trip_on_one_line_each()
+    {
+        var yaml = Writer().Write(2026, [new MenuDayRecord(new DateOnly(2026, 5, 1),
+            [new SlotEntry("dinner", new MenuEntry { Title = "Chili", Eaters = ["G", "A"], InCart = true })])]);
+
+        Assert.Contains("who: [G, A]", yaml);
+        Assert.Contains("inCart: true", yaml);
+
+        var entry = Assert.Single(MenuYamlReader.Read("2026.yaml", yaml).Days).Slots.Single().Entry;
+        Assert.Equal(["G", "A"], entry.Eaters);
+        Assert.True(entry.InCart);
+    }
+
+    [Fact]
+    public void Who_is_eating_can_be_hand_written_as_plain_initials()
+    {
+        var file = MenuYamlReader.Read("2026.yaml", """
+            year: 2026
+            days:
+              2026-05-01:
+                dinner:
+                  title: Chili
+                  who: G A, O
+            """);
+
+        Assert.Equal(["G", "A", "O"], Assert.Single(file.Days).Slots.Single().Entry.Eaters);
+    }
+
+    [Fact]
+    public void A_question_mark_or_nobody_eating_is_not_yet_defined()
+    {
+        Assert.False(MenuCompleteness.IsDefined(new MenuEntry { Title = "?", Eaters = ["G"] }));
+        Assert.False(MenuCompleteness.IsDefined(new MenuEntry { Title = "Chili" }));
+        Assert.True(MenuCompleteness.IsDefined(new MenuEntry { Title = "Chili", Eaters = ["G"] }));
+
+        // Decided is not done: the ingredients still have to go in the cart.
+        Assert.False(MenuCompleteness.IsDone(new MenuEntry { Title = "Chili", Eaters = ["G"] }));
+        Assert.True(MenuCompleteness.IsDone(new MenuEntry { Title = "Chili", Eaters = ["G"], InCart = true }));
+    }
+
+    [Theory]
+    [InlineData("2026-12-19", "lunch", "G A O C")]   // Saturday
+    [InlineData("2026-12-20", "lunch", "G A O C")]   // Sunday
+    [InlineData("2026-12-15", "lunch", "G A")]       // Tuesday
+    [InlineData("2026-12-18", "lunch", "G A")]       // Friday
+    [InlineData("2026-12-16", "lunch", "G")]         // Wednesday
+    [InlineData("2026-12-19", "dinner", "A O C")]
+    [InlineData("2026-12-16", "dinner", "A O C")]
+    [InlineData("2026-12-16", "gouter", "")]
+    public void The_built_in_rules_say_who_usually_eats(string date, string slot, string expected)
+    {
+        var who = EaterDefaults.For(EaterDefaults.BuiltIn(), DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture), slot);
+
+        Assert.Equal(expected, string.Join(' ', who));
+    }
+
+    [Fact]
     public void Sequences_are_indented_under_their_key()
     {
         // Matches the idiomatic hand-written form, so a file the app rewrites

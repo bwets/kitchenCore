@@ -73,7 +73,19 @@ public static class DropResolver
 
         if (!copy)
         {
-            sourceSlots.RemoveAt(sourcePosition);
+            // The dish moves; who was eating there stays. People belong to the
+            // day and the slot, not to the dish, so the source keeps an untitled
+            // meal with them -- unless what is moving is just that already.
+            if (!IsUntitled(moving) && moving.Eaters.Count > 0)
+            {
+                sourceSlots[sourcePosition] = new SlotEntry(
+                    sourceSlots[sourcePosition].Slot,
+                    new MenuEntry { Title = string.Empty, Eaters = moving.Eaters });
+            }
+            else
+            {
+                sourceSlots.RemoveAt(sourcePosition);
+            }
         }
 
         return Land(working, moving, toDate, toSlot, mode);
@@ -100,7 +112,23 @@ public static class DropResolver
         DropMode? mode)
     {
         var targetSlots = working.TryGetValue(toDate, out var existing) ? existing : working[toDate] = [];
-        var occupied = targetSlots.Any(s => string.Equals(s.Slot, toSlot, StringComparison.OrdinalIgnoreCase));
+        var inTarget = targetSlots.Where(s => string.Equals(s.Slot, toSlot, StringComparison.OrdinalIgnoreCase)).ToList();
+        var occupied = inTarget.Count > 0;
+
+        // A meal with no dish yet -- only who is eating -- is waiting for exactly
+        // this. No question: the dish fills it, and keeps the people who were
+        // already there.
+        if (occupied && inTarget.All(s => IsUntitled(s.Entry)))
+        {
+            var placeholder = inTarget[0];
+            var position = targetSlots.IndexOf(placeholder);
+            // Dragging people onto people (two untitled meals) moves the people.
+            var eaters = !IsUntitled(moving) && placeholder.Entry.Eaters.Count > 0 ? placeholder.Entry.Eaters : moving.Eaters;
+
+            targetSlots[position] = new SlotEntry(placeholder.Slot, moving with { Eaters = eaters });
+
+            return Result(working, []);
+        }
 
         var steps = new List<ShiftStep>();
 
@@ -132,15 +160,20 @@ public static class DropResolver
 
         targetSlots.Add(new SlotEntry(toSlot, moving));
 
-        return new DropPlan
-        {
-            Days = [.. working
-                .Where(pair => pair.Value.Count > 0)
-                .Select(pair => new MenuDayRecord(pair.Key, pair.Value))
-                .OrderBy(d => d.Date)],
-            Steps = steps,
-        };
+        return Result(working, steps);
     }
+
+    private static DropPlan Result(Dictionary<DateOnly, List<SlotEntry>> working, List<ShiftStep> steps) => new()
+    {
+        Days = [.. working
+            .Where(pair => pair.Value.Count > 0)
+            .Select(pair => new MenuDayRecord(pair.Key, pair.Value))
+            .OrderBy(d => d.Date)],
+        Steps = steps,
+    };
+
+    /// <summary>Who is eating is set, what is not: a slot waiting for a dish.</summary>
+    public static bool IsUntitled(MenuEntry entry) => string.IsNullOrWhiteSpace(entry.Title);
 
     /// <summary>
     /// Pushes the entry at (date, slot) to the next day, and keeps pushing while

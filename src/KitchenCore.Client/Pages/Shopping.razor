@@ -1,6 +1,7 @@
 @page "/shopping"
 @page "/shopping/{ListKey}"
 @implements IAsyncDisposable
+@using System.Globalization
 @inject ShoppingClient Client
 @inject AuthService Auth
 @inject IJSRuntime JS
@@ -98,12 +99,24 @@
                     <div class="shopping__dates-form">
                         <label class="field">
                             <span class="field__label">@L["Shopping_Order"]</span>
-                            <input type="datetime-local" class="field__input" @bind="_order" @bind:format="yyyy-MM-ddTHH:mm" />
+                            <input type="datetime-local" class="field__input"
+                                   value="@Local(_order)" @onchange="e => _order = ParseLocal(e, _order)" />
                         </label>
 
                         <label class="field">
                             <span class="field__label">@L["Shopping_Delivery"]</span>
-                            <input type="datetime-local" class="field__input" @bind="_delivery" @bind:format="yyyy-MM-ddTHH:mm" />
+                            <input type="datetime-local" class="field__input"
+                                   value="@Local(_delivery)" @onchange="e => _delivery = ParseLocal(e, _delivery)" />
+                        </label>
+
+                        <label class="field">
+                            <span class="field__label">@L["Shopping_CoversFrom"]</span>
+                            <input type="date" class="field__input" @bind="_coversFrom" @bind:format="yyyy-MM-dd" />
+                        </label>
+
+                        <label class="field">
+                            <span class="field__label">@L["Shopping_CoversTo"]</span>
+                            <input type="date" class="field__input" @bind="_coversTo" @bind:format="yyyy-MM-dd" />
                         </label>
 
                         <label class="field field--check">
@@ -123,7 +136,7 @@
                             <span class="dialog__spacer"></span>
                             <button type="button" class="button" disabled="@_busy" @onclick="() => _editingDates = false">@L["Cancel"]</button>
                             <button type="button" class="button button--primary"
-                                    disabled="@(_busy || _delivery < _order)"
+                                    disabled="@(_busy || _delivery < _order || _coversTo < _coversFrom)"
                                     @onclick="SaveDatesAsync">
                                 @L["Save"]
                             </button>
@@ -151,6 +164,12 @@
                             </li>
                         }
                     </ol>
+
+                    @* The meals it buys for: what the menu outlines while undecided. *@
+                    <p class="shopping__covers" title="@(session.Trip.CoverageSet ? null : L["Shopping_CoversHint"])">
+                        <span class="timeline__label">@L["Shopping_Covers"]</span>
+                        <span class="timeline__when">@session.Trip.CoversFrom.ToString("ddd d MMM") – @session.Trip.CoversTo.ToString("ddd d MMM")</span>
+                    </p>
 
                     @if (CanEdit)
                     {
@@ -222,8 +241,8 @@
                         {
                             var index = 0;
 
-                            @* mousedown is swallowed so the input keeps focus: picking one item
-                               leaves the list open for the next. *@
+                            @* mousedown is swallowed so the input keeps focus: a picked item
+                               lands in the box ready to be edited. *@
                             <div class="suggest__panel" role="listbox" @onmousedown:preventDefault>
                                 @foreach (var group in _options)
                                 {
@@ -482,6 +501,11 @@ else if (_loading)
     private DateTime _order;
     private DateTime _delivery;
     private bool _placed;
+    private DateOnly _coversFrom;
+    private DateOnly _coversTo;
+
+    /// <summary>The span the form opened with, to tell an edit from leaving it as worked out.</summary>
+    private (DateOnly From, DateOnly To) _coversLoaded;
 
     private ElementReference _list;
     private IJSObjectReference? _sortable;
@@ -496,6 +520,9 @@ else if (_loading)
     private ShoppingSuggestions? _suggestions;
     private ShoppingScope? _suggestionsFor;
     private bool _suggestOpen;
+
+    /// <summary>The picture of the suggestion last picked into the box, added along with it.</summary>
+    private string? _pickedPhoto;
     private List<SuggestionGroup> _options = [];
     private int _highlight = -1;
 
@@ -800,6 +827,12 @@ else if (_loading)
     {
         _newItem = e.Value?.ToString() ?? string.Empty;
         _suggestOpen = true;
+
+        // Emptied: whatever was picked is gone, picture included.
+        if (_newItem.Length == 0)
+        {
+            _pickedPhoto = null;
+        }
         BuildOptions();
     }
 
@@ -865,14 +898,21 @@ else if (_loading)
         _options = matches.Count > 0 ? [new SuggestionGroup(null, matches)] : [];
     }
 
-    /// <summary>A past item, picture and all: the file is pointed at, not copied.</summary>
-    private async Task PickAsync(ShoppingSuggestion suggestion)
+    /// <summary>
+    /// A past item goes into the box, not straight onto the list: "Lait" from
+    /// last week often wants to become "Lait x2" first. Add (or Enter again)
+    /// puts it on. Its picture comes along unless the box is emptied first --
+    /// the file is pointed at, not copied.
+    /// </summary>
+    private Task PickAsync(ShoppingSuggestion suggestion)
     {
         _newItem = suggestion.Title;
-        await AddAsync(suggestion.Photo);
+        _pickedPhoto = suggestion.Photo;
+        CloseSuggestions();
+        return Task.CompletedTask;
     }
 
-    private async Task AddAsync() => await AddAsync(photo: null);
+    private async Task AddAsync() => await AddAsync(photo: _pickedPhoto);
 
     private async Task AddAsync(string? photo)
     {
@@ -883,6 +923,7 @@ else if (_loading)
 
         var title = _newItem.Trim();
         _newItem = string.Empty;
+        _pickedPhoto = null;
         await ApplyAsync(() => Client.AddItemAsync(scope, title, photo));
 
         // What was just added drops out of the suggestions.
@@ -1060,6 +1101,20 @@ else if (_loading)
         StateHasChanged();
     }
 
+    /// <summary>
+    /// datetime-local's wire format, always invariant. @bind with a format
+    /// parsed it in the current culture and failed, so every edit snapped back
+    /// to the old value the moment the field changed.
+    /// </summary>
+    private static string Local(DateTime at) => at.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>The browser sends seconds when step allows them; take either form. Anything else keeps the old value.</summary>
+    private static DateTime ParseLocal(ChangeEventArgs e, DateTime current) =>
+        DateTime.TryParseExact(e.Value?.ToString(), ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.fff"],
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? at
+            : current;
+
     private void StartEditingDates()
     {
         if (_session is null)
@@ -1070,6 +1125,9 @@ else if (_loading)
         _order = _session.Trip.Order.At;
         _delivery = _session.Trip.Delivery.At;
         _placed = _session.Trip.Placed;
+        _coversFrom = _session.Trip.CoversFrom;
+        _coversTo = _session.Trip.CoversTo;
+        _coversLoaded = (_coversFrom, _coversTo);
         _editingDates = true;
     }
 
@@ -1087,6 +1145,13 @@ else if (_loading)
             Placed = _placed,
             Channel = _session?.Trip.Channel,
         };
+
+        // Kept on the week only once somebody sets it (or it was set before):
+        // a span merely worked out from the deliveries should keep following them.
+        if (_session?.Trip.CoverageSet == true || (_coversFrom, _coversTo) != _coversLoaded)
+        {
+            update = update with { CoversFrom = _coversFrom, CoversTo = _coversTo };
+        }
 
         await ApplyAsync(() => Client.SetScheduleAsync(week, update));
         _editingDates = false;
@@ -1118,6 +1183,8 @@ else if (_loading)
             Delivery = _session.Trip.Delivery.At,
             Placed = !_session.Trip.Placed,
             Channel = _session.Trip.Channel,
+            CoversFrom = _session.Trip.CoverageSet ? _session.Trip.CoversFrom : null,
+            CoversTo = _session.Trip.CoverageSet ? _session.Trip.CoversTo : null,
         };
 
         return ApplyAsync(() => Client.SetScheduleAsync(week, update));

@@ -52,6 +52,23 @@ public sealed record ShoppingTrip
 
     /// <summary>True once the order has actually been placed.</summary>
     public bool Placed => Order.Kind == ShoppingDateKind.Confirmed;
+
+    /// <summary>
+    /// First day of meals this trip buys for. Unless set on the week, the day of
+    /// its delivery.
+    /// </summary>
+    public DateOnly CoversFrom { get; init; }
+
+    /// <summary>
+    /// Last day of meals this trip buys for. Unless set on the week, the day
+    /// before the next trip's delivery.
+    /// </summary>
+    public DateOnly CoversTo { get; init; }
+
+    /// <summary>True when the span was set on the week rather than worked out.</summary>
+    public bool CoverageSet { get; init; }
+
+    public bool Covers(DateOnly date) => date >= CoversFrom && date <= CoversTo;
 }
 
 /// <summary>How an item on a list ended up. Everything but Open counts as settled.</summary>
@@ -133,6 +150,14 @@ public sealed record ShoppingScheduleUpdate
     public bool Placed { get; init; }
 
     public string? Channel { get; init; }
+
+    /// <summary>
+    /// The meals it buys for. Both null: worked out from the deliveries (and any
+    /// span set before is forgotten). Set: kept on the week.
+    /// </summary>
+    public DateOnly? CoversFrom { get; init; }
+
+    public DateOnly? CoversTo { get; init; }
 }
 
 /// <summary>

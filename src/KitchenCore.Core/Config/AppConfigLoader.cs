@@ -56,6 +56,14 @@ public sealed class AppConfigLoader(KitchenPaths paths)
             {
                 config.Slots = AppConfig.CreateDefault().Slots;
             }
+
+            // Likewise a list of nobody: there would be no way to say who is eating.
+            config.People = [.. (config.People ?? []).Where(p => !string.IsNullOrWhiteSpace(p?.Key)).DistinctBy(p => p.Key)];
+
+            if (config.People.Count == 0)
+            {
+                config.People = AppConfig.DefaultPeople();
+            }
         }
 
         // The environment wins for the token, so a deployment never has to write

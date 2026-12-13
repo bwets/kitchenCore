@@ -104,6 +104,21 @@ public sealed class AppConfig
 
     public List<SlotDefinition> Slots { get; set; } = [];
 
+    /// <summary>
+    /// Who eats at the table, for marking a meal with who is eating it. Initials by
+    /// default; give each a <c>name:</c> in app.yaml for the tooltip.
+    /// </summary>
+    public List<PersonDefinition> People { get; set; } = DefaultPeople();
+
+    /// <summary>
+    /// Who a new meal starts with, by slot and weekday; first match wins. An
+    /// explicit empty list in app.yaml turns the defaults off.
+    /// </summary>
+    public List<EaterRule> DefaultEaters { get; set; } = EaterDefaults.BuiltIn();
+
+    public static List<PersonDefinition> DefaultPeople() =>
+        [new() { Key = "G" }, new() { Key = "A" }, new() { Key = "O" }, new() { Key = "C" }];
+
     public GitConfig Git { get; set; } = new();
 
     public ShoppingConfig Shopping { get; set; } = new();

@@ -57,10 +57,21 @@ public sealed partial class MenuShardIndex
 
     public IReadOnlyList<DataIssue> Issues => _issues;
 
-    /// <summary>Combined content hash, used as the ETag for a range.</summary>
-    public string Version => MenuYamlReader.HashOf(string.Join('|', Files
-        .OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
-        .Select(f => $"{Path.GetFileName(f.Path)}:{f.Version}")));
+    /// <summary>
+    /// The menu's ETag: a hash over every shard in the folder, not just the ones
+    /// a range loaded. A view and a write load different spans -- a December week
+    /// reads only 2026, a move reads 60 days past its target and so 2027 as well,
+    /// an edit reads one date's year -- and per-span hashes made those disagree
+    /// whenever another year's file existed: every drag in late autumn failed as
+    /// "someone else changed this week" the moment next year's file appeared.
+    /// </summary>
+    public static string VersionOf(string menuRoot) => MenuYamlReader.HashOf(string.Join('|', ShardPaths(menuRoot)
+        .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+        .Select(path => $"{Path.GetFileName(path)}:{MenuYamlReader.HashOf(File.ReadAllText(path))}")));
+
+    private static IEnumerable<string> ShardPaths(string menuRoot) => Directory.Exists(menuRoot)
+        ? Directory.EnumerateFiles(menuRoot, "*.yaml").Where(path => ShardPattern().IsMatch(Path.GetFileName(path)))
+        : [];
 
     public MenuDayRecord? Day(DateOnly date) => _days.GetValueOrDefault(date);
 

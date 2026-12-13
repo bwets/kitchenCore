@@ -34,6 +34,35 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     protected IReadOnlyList<SlotDefinition> AllSlots { get; private set; } = [];
     protected DayOfWeek WeekStart { get; private set; } = DayOfWeek.Monday;
     protected List<DayMarker> Markers { get; private set; } = [];
+
+    /// <summary>Who can be marked as eating, from config.</summary>
+    protected IReadOnlyList<PersonDefinition> People { get; private set; } = [];
+
+    /// <summary>Who usually eats which slot on which day, from config.</summary>
+    protected IReadOnlyList<EaterRule> DefaultEaters { get; private set; } = [];
+
+    /// <summary>Shopping sessions on screen or coming up: the session picker's choices.</summary>
+    protected List<ShoppingTrip> Trips { get; private set; } = [];
+
+    /// <summary>A quick change from the grid (who is eating, in the cart) is on its way.</summary>
+    protected bool Saving { get; private set; }
+
+    /// <summary>
+    /// The session whose meals are outlined while undecided: the one picked, or
+    /// else the next order not yet placed.
+    /// </summary>
+    protected ShoppingTrip? Session =>
+        Trips.FirstOrDefault(t => t.Week == Mode.SessionWeek) ?? DefaultSession();
+
+    private ShoppingTrip? DefaultSession() =>
+        Trips.FirstOrDefault(t => !t.Placed && t.Delivery.At > DateTime.Now)
+        ?? Trips.FirstOrDefault(t => t.Delivery.At > DateTime.Now);
+
+    protected void OnSessionChanged(DateOnly? week)
+    {
+        Mode.SessionWeek = week;
+        StateHasChanged();
+    }
     protected bool Loading { get; private set; } = true;
     protected bool Conflict { get; set; }
     protected string? LoadError { get; private set; }
@@ -79,6 +108,8 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
 
         var status = await Status.GetAsync();
         AllSlots = status.Slots;
+        People = status.People;
+        DefaultEaters = status.DefaultEaters;
         WeekStart = status.WeekStart;
         InitialiseStart();
 
@@ -136,7 +167,13 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         // so the multi-week view shows every week's, not just the next one.
         Markers = [];
 
-        foreach (var trip in await Shopping.TripsAsync(from, to))
+        // Wider than the span: the next few sessions are choices in the session
+        // picker even while the view is showing some other month.
+        var tripsFrom = from < Today.AddDays(-7) ? from : Today.AddDays(-7);
+        var tripsTo = to > Today.AddDays(42) ? to : Today.AddDays(42);
+        Trips = [.. (await Shopping.TripsAsync(tripsFrom, tripsTo)).OrderBy(t => t.Week)];
+
+        foreach (var trip in Trips)
         {
             Markers.Add(new DayMarker(trip.Order.At, "order", $"{L["Shopping_Order"]} · {trip.Order.At:HH:mm}"));
             Markers.Add(new DayMarker(trip.Delivery.At, "delivery", $"{L["Shopping_Delivery"]} · {trip.Delivery.At:HH:mm}"));
@@ -144,6 +181,11 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
 
         Loading = false;
         StateHasChanged();
+
+        if (!quiet)
+        {
+            await ApplyDefaultsIfNeededAsync();
+        }
     }
 
     protected Task RefreshAsync() => LoadAsync();
@@ -159,7 +201,63 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    private void OnModeChanged() => InvokeAsync(StateHasChanged);
+    /// <summary>
+    /// Starting to edit fills in the usual people on what is on screen -- meals
+    /// with nobody marked, and empty slots the rules cover -- so planning starts
+    /// from who is at the table. The server only fills gaps, and only from today.
+    /// </summary>
+    private void OnModeChanged() => InvokeAsync(async () =>
+    {
+        _defaultsFilledFor = null;
+        StateHasChanged();
+        await ApplyDefaultsIfNeededAsync();
+    });
+
+    private bool _applyingDefaults;
+
+    /// <summary>
+    /// The span last filled in. Once per span per edit session: after that, a
+    /// meal somebody deliberately cleared stays cleared instead of being
+    /// refilled by the reload that follows their own edit.
+    /// </summary>
+    private (DateOnly From, DateOnly To)? _defaultsFilledFor;
+
+    /// <summary>Also after moving to another span while editing, so every week shown gets the same start.</summary>
+    private async Task ApplyDefaultsIfNeededAsync()
+    {
+        var span = CurrentSpan();
+
+        if (_applyingDefaults || !Editable || DefaultEaters.Count == 0 || _defaultsFilledFor == span)
+        {
+            return;
+        }
+
+        _defaultsFilledFor = span;
+
+        if (!NeedsDefaults())
+        {
+            return;
+        }
+
+        _applyingDefaults = true;
+
+        try
+        {
+            var result = await Menu.ApplyDefaultEatersAsync(span.From, span.To);
+            await AfterWriteAsync(result);
+        }
+        finally
+        {
+            _applyingDefaults = false;
+        }
+    }
+
+    /// <summary>Whether anything on screen, today or later, is missing who is eating -- so editing a full week costs no write.</summary>
+    private bool NeedsDefaults() =>
+        Range?.Days.Where(d => d.Date >= Today).Any(d => AllSlots.Any(slot =>
+            EaterDefaults.For(DefaultEaters, d.Date, slot.Key).Count > 0 &&
+            d.Cells.FirstOrDefault(c => string.Equals(c.Slot, slot.Key, StringComparison.OrdinalIgnoreCase)) is var cell &&
+            (cell is null || cell.IsEmpty || cell.Entries.Any(e => e.Eaters.Count == 0)))) ?? false;
 
     protected void OpenRequests() =>
         Panel = Editable
@@ -178,6 +276,39 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     }
 
     protected void OnEdit(MenuEntryRef entry) => Editing = entry;
+
+    /// <summary>
+    /// A change made right on the grid -- who is eating, whether it is in the
+    /// cart -- saved without opening the dialog. One at a time: the next tap
+    /// must carry the version this one produces, or it would read as a conflict.
+    /// </summary>
+    protected async Task OnPatchAsync((MenuEntryRef Ref, MenuEntry Entry) patch)
+    {
+        if (!Editable || Saving)
+        {
+            return;
+        }
+
+        Saving = true;
+
+        try
+        {
+            // An untitled meal with nobody left eating is nothing at all: remove
+            // it rather than leave an empty entry behind in the file.
+            var e = patch.Entry;
+            var nothing = string.IsNullOrWhiteSpace(e.Title) && e.Eaters.Count == 0 && !e.InCart &&
+                          string.IsNullOrWhiteSpace(e.Notes) && e.Links.Count == 0;
+
+            var result = nothing
+                ? await Menu.DeleteAsync(patch.Ref.Date, patch.Ref.Slot, patch.Ref.Index, Range?.Version)
+                : await Menu.UpsertAsync(patch.Ref.Date, patch.Ref.Slot, patch.Entry, patch.Ref.Index, Range?.Version);
+            await AfterWriteAsync(result);
+        }
+        finally
+        {
+            Saving = false;
+        }
+    }
 
     protected void OnMoveMenu(MenuEntryRef entry)
     {
@@ -316,7 +447,13 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>Whether the target already holds something, which is what makes a drop a question.</summary>
-    protected bool IsOccupied(DropTarget target) => CellAt(target.Date, target.Slot) is { IsEmpty: false };
+    /// <remarks>
+    /// A meal with no title -- only who is eating -- is not in the way: a dish
+    /// dropped there fills it, no question asked (the server does the same).
+    /// </remarks>
+    protected bool IsOccupied(DropTarget target) =>
+        CellAt(target.Date, target.Slot) is { IsEmpty: false } cell &&
+        cell.Entries.Any(e => !string.IsNullOrWhiteSpace(e.Title));
 
     private MenuCell? CellAt(DateOnly date, string slot) =>
         Range?.Days

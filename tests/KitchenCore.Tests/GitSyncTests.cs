@@ -112,6 +112,59 @@ public sealed class GitSyncTests : IDisposable
         Assert.NotNull(sync.State.Conflict);
     }
 
+    [Fact]
+    public async Task Pushes_an_earlier_commit_even_when_nothing_new_changed()
+    {
+        var sync = await ArrangeAsync();
+
+        sync.Notify("Papa");
+        await sync.SyncOnceAsync(CancellationToken.None);
+
+        // A commit that never left -- a push that failed, or a hand commit on the server.
+        await File.WriteAllTextAsync(
+            Path.Combine(DataRoot, "menu", "2026.yaml"), "year: 2026\ndays: {}\n", CancellationToken.None);
+        await GitAsync(DataRoot, ["add", "--", "."]);
+        await GitAsync(DataRoot, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-m", "stranded"]);
+
+        // Nothing is left to stage, and the commit must still reach the remote.
+        await sync.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Null(sync.State.LastError);
+        Assert.Contains("stranded", await RemoteLogAsync());
+    }
+
+    [Fact]
+    public void A_token_is_handed_to_git_and_an_ssh_github_remote_goes_over_https()
+    {
+        Environment.SetEnvironmentVariable("KITCHENCORE_GIT__TOKEN", "ghp_secret");
+        try
+        {
+            var configRoot = Path.Combine(_root, "config");
+            Directory.CreateDirectory(configRoot);
+            var paths = new KitchenPaths(DataRoot, configRoot);
+            var sync = new GitSyncService(
+                paths, new AppConfigLoader(paths),
+                new GitRepositoryDetector(paths, _runner, NullLogger<GitRepositoryDetector>.Instance),
+                _runner, NullLogger<GitSyncService>.Instance);
+
+            var args = sync.AuthArguments("git@github.com:owner/data.git");
+
+            Assert.Contains("url.https://github.com/.insteadOf=git@github.com:", args);
+            Assert.Contains(args, a => a.StartsWith("http.https://github.com/.extraheader=AUTHORIZATION: basic ", StringComparison.Ordinal));
+
+            // ...and never shows up in a log line.
+            var logged = GitCommandRunner.Describe(args);
+            Assert.DoesNotContain(Convert.ToBase64String("x-access-token:ghp_secret"u8.ToArray()), logged);
+
+            // Not GitHub: nothing to add.
+            Assert.Empty(sync.AuthArguments("/srv/git/data.git"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KITCHENCORE_GIT__TOKEN", null);
+        }
+    }
+
     /// <summary>A data folder that is a clone of an empty bare remote, with one menu file.</summary>
     private async Task<GitSyncService> ArrangeAsync()
     {

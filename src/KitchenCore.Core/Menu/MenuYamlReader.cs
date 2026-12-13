@@ -234,7 +234,27 @@ public static class MenuYamlReader
             Links = links,
             Status = status,
             RequestedBy = Text(map.Get("requestedBy")) ?? Text(map.Get("by")),
+            Eaters = Eaters(map.Get("who")),
+            InCart = map.Get("inCart") is YamlTree.Scalar { Value: var cart } &&
+                     (string.Equals(cart, "true", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(cart, "yes", StringComparison.OrdinalIgnoreCase)),
         };
+    }
+
+    /// <summary>
+    /// <c>who: [G, A]</c> as the writer puts it, or what a person would type by
+    /// hand: <c>who: G A</c>, <c>who: G, A</c>, or a block list.
+    /// </summary>
+    private static List<string> Eaters(YamlTree? node)
+    {
+        IEnumerable<string> keys = node switch
+        {
+            YamlTree.Sequence sequence => sequence.Items.OfType<YamlTree.Scalar>().Select(s => s.Value),
+            YamlTree.Scalar scalar => scalar.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries),
+            _ => [],
+        };
+
+        return [.. keys.Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     private static string? Text(YamlTree? node) =>

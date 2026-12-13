@@ -1,0 +1,40 @@
+@inject IStringLocalizer<Strings> L
+
+@*
+    Which shopping session the menu is being planned for. Its meals are the ones
+    outlined while still undecided, so picking next week's order shows what is
+    left to settle before that order can go in.
+*@
+
+<label class="week-bar__weeks session-picker" title="@L["Session_Hint"]">
+    <span class="session-picker__label">@L["Session_Label"]</span>
+    <select class="field__input field__input--inline" @onchange="OnChange">
+        @foreach (var trip in Trips)
+        {
+            <option value="@trip.Week.ToString("yyyy-MM-dd")" selected="@(trip.Week == Selected?.Week)">
+                @Describe(trip)
+            </option>
+        }
+    </select>
+</label>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ShoppingTrip> Trips { get; set; } = [];
+
+    [Parameter]
+    public ShoppingTrip? Selected { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly?> OnSelected { get; set; }
+
+    private Task OnChange(ChangeEventArgs args) =>
+        OnSelected.InvokeAsync(DateOnly.TryParse(args.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var week)
+            ? week
+            : null);
+
+    /// <summary>"Delivery Thu 17 Dec · meals 17–23 Dec ✓".</summary>
+    private string Describe(ShoppingTrip trip) =>
+        $"{L["Shopping_Delivery"]} {trip.Delivery.At:ddd d MMM} · {trip.CoversFrom:d MMM} – {trip.CoversTo:d MMM}" +
+        (trip.Placed ? $" · {L["Shopping_Placed"]}" : string.Empty);
+}

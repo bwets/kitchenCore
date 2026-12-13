@@ -70,8 +70,11 @@ public sealed partial class GitRepositoryDetector(
 
         if (!branch.Ok)
         {
-            // A repo with no commits yet has no resolvable HEAD. Still a repo, still usable.
-            logger.LogInformation("Data folder at {Root} is a repository without a resolved HEAD.", root);
+            // A repo with no commits yet has no resolvable HEAD. Still a repo, still
+            // usable -- but say what git actually said: this line once read "no
+            // resolved HEAD" while git was refusing the folder outright
+            // ("dubious ownership"), which made every git command fail.
+            logger.LogWarning("git rev-parse HEAD failed in {Root}: {Error}", root, branch.Message);
         }
 
         var remoteUrl = remote.Ok ? remote.Output : null;

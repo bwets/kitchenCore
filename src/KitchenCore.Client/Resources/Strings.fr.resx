@@ -216,4 +216,15 @@
   <data name="Shopping_AdHocHint" xml:space="preserve"><value>Pas de jour fixe : acheté quand quelqu’un y passe.</value></data>
   <data name="Shopping_ClearDone" xml:space="preserve"><value>Effacer ce qui est fait</value></data>
   <data name="Shopping_Gone" xml:space="preserve"><value>Cet article avait déjà changé ; voici la liste telle qu'elle est.</value></data>
+  <data name="Session_Label" xml:space="preserve"><value>Courses</value></data>
+  <data name="Session_Hint" xml:space="preserve"><value>La commande en préparation : ses repas sont teintés, et entourés de rouge tant qu’un repas n’est pas décidé (titre, qui mange) ou que ses ingrédients ne sont pas dans le panier.</value></data>
+  <data name="Eaters_Label" xml:space="preserve"><value>Qui mange</value></data>
+  <data name="InCart_Label" xml:space="preserve"><value>Ingrédients dans le panier</value></data>
+  <data name="InCart_Hint" xml:space="preserve"><value>À cocher quand tout ce qu’il faut pour ce repas est dans le panier.</value></data>
+  <data name="Shopping_Covers" xml:space="preserve"><value>Repas</value></data>
+  <data name="Shopping_CoversHint" xml:space="preserve"><value>De la livraison à la veille de la suivante. Modifiable avec les dates.</value></data>
+  <data name="Shopping_CoversFrom" xml:space="preserve"><value>Repas du</value></data>
+  <data name="Shopping_CoversTo" xml:space="preserve"><value>Repas jusqu’au</value></data>
+  <data name="Eaters_Suggested" xml:space="preserve"><value>habituel, toucher pour confirmer</value></data>
+  <data name="Entry_Untitled" xml:space="preserve"><value>À définir</value></data>
 </root>

@@ -31,7 +31,7 @@
                     <span class="slot-tag__swatch" aria-hidden="true"></span>
                     @SubHeading()
                 </p>
-                <h2 class="dialog__title entry-head__title">@(CanEdit ? Heading() : _title)</h2>
+                <h2 class="dialog__title entry-head__title">@(CanEdit ? Heading() : (string.IsNullOrWhiteSpace(_title) ? L["Entry_Untitled"].Value : _title))</h2>
             </div>
             <button type="button" class="entry-head__close" aria-label="@L["Close"]" title="@L["Close"]" @onclick="Cancel">×</button>
         </header>
@@ -50,6 +50,28 @@
                                @oninput="e => _title = e.Value?.ToString() ?? string.Empty"
                                @onkeydown="OnKeyDown" />
                     </label>
+                }
+
+                @if (People.Count > 0 && (CanEdit || _eaters.Count > 0))
+                {
+                    <div class="field">
+                        <span class="field__label">@L["Eaters_Label"]</span>
+                        <span class="eaters eaters--large" role="group" aria-label="@L["Eaters_Label"]">
+                            @foreach (var person in People.Where(p => CanEdit || _eaters.Contains(p.Key)))
+                            {
+                                var key = person.Key;
+                                var on = _eaters.Contains(key);
+                                <button type="button"
+                                        class="eater @(on ? "is-on" : null)"
+                                        title="@person.Display"
+                                        aria-pressed="@(on ? "true" : "false")"
+                                        disabled="@(!CanEdit)"
+                                        @onclick="() => ToggleEater(key)">
+                                    @key
+                                </button>
+                            }
+                        </span>
+                    </div>
                 }
 
                 @* Every title already used, so repeating a favourite is a couple of
@@ -142,7 +164,7 @@
             @if (CanEdit)
             {
                 <button type="button" class="button button--primary" @onclick="SaveAsync"
-                        disabled="@(_busy || string.IsNullOrWhiteSpace(_title))">
+                        disabled="@(_busy || !CanSave)">
                     @L["Save"]
                 </button>
             }
@@ -154,6 +176,7 @@
     private string _title = string.Empty;
     private string _notes = string.Empty;
     private string _links = string.Empty;
+    private HashSet<string> _eaters = new(StringComparer.OrdinalIgnoreCase);
     private bool _split;
     private string? _error;
     private bool _busy;
@@ -178,7 +201,18 @@
     public EventCallback OnCancelled { get; set; }
 
     /// <summary>True when editing something that already exists, rather than creating.</summary>
-    private bool IsExisting => Target is { Entry.Title.Length: > 0 };
+    /// <summary>
+    /// True when editing something that is already in the file. A meal may have
+    /// no title yet -- only who is eating -- so the title alone cannot tell.
+    /// </summary>
+    private bool IsExisting => Target is { Entry: var e } &&
+        (e.Title.Length > 0 || e.Eaters.Count > 0 || e.InCart || !string.IsNullOrEmpty(e.Notes) || e.Links.Count > 0);
+
+    /// <summary>
+    /// A title, or at least who is eating: the dish can be decided later, and
+    /// who is at the table is what a future menu builder starts from.
+    /// </summary>
+    private bool CanSave => !string.IsNullOrWhiteSpace(_title) || _eaters.Count > 0;
 
     /// <summary>
     /// The view is in reading mode, so even an editor gets the entry shown
@@ -203,6 +237,16 @@
 
             _title = Target?.Entry.Title ?? string.Empty;
             _notes = Target?.Entry.Notes ?? string.Empty;
+            // Nobody marked yet: editing starts from who usually eats then, so the
+            // common case is just "Save". Reading shows only what is saved.
+            var eaters = Target?.Entry.Eaters ?? [];
+
+            if (eaters.Count == 0 && Target is not null && CanEdit)
+            {
+                eaters = EaterDefaults.For(Status.Current?.DefaultEaters ?? [], Target.Date, Target.Slot);
+            }
+
+            _eaters = new(eaters, StringComparer.OrdinalIgnoreCase);
 
             // Creating and editing always have the notes column, since that is
             // where they get written; reading has it when there is something to
@@ -253,7 +297,7 @@
 
     private async Task OnKeyDown(KeyboardEventArgs args)
     {
-        if (args.Key == "Enter" && !string.IsNullOrWhiteSpace(_title))
+        if (args.Key == "Enter" && CanSave)
         {
             await SaveAsync();
         }
@@ -265,7 +309,7 @@
 
     private async Task SaveAsync()
     {
-        if (Target is null || string.IsNullOrWhiteSpace(_title))
+        if (Target is null || !CanSave)
         {
             return;
         }
@@ -281,6 +325,13 @@
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
             Status = Target.Entry.Status,
             RequestedBy = Target.Entry.RequestedBy,
+
+            // Config order first, then anyone the file names who is not in config
+            // any more: dropping them because the dialog does not know them would
+            // be an edit nobody made.
+            Eaters = [.. People.Select(p => p.Key).Where(_eaters.Contains)
+                .Concat(_eaters.Where(k => !People.Any(p => string.Equals(p.Key, k, StringComparison.OrdinalIgnoreCase))))],
+            InCart = Target.Entry.InCart,
         };
 
         var result = await Menu.UpsertAsync(Target.Date, Target.Slot, entry, Target.Index, Version);
@@ -330,6 +381,16 @@
     }
 
     private Task Cancel() => OnCancelled.InvokeAsync();
+
+    private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    private void ToggleEater(string key)
+    {
+        if (!_eaters.Remove(key))
+        {
+            _eaters.Add(key);
+        }
+    }
 
     private string Heading() => IsExisting ? L["Entry_Edit"] : L["Entry_New"];
 

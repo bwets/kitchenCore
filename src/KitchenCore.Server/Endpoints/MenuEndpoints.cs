@@ -1,3 +1,4 @@
+using KitchenCore.Core.Config;
 using KitchenCore.Core.Menu;
 using KitchenCore.Core.Git;
 using KitchenCore.Server.Auth;
@@ -107,6 +108,35 @@ public static class MenuEndpoints
             return Results.Ok(new { version = result.Version, steps = result.Steps });
         }).RequireRole(Section.Menu, SectionRole.Editor);
 
+        // Starting to edit fills in who is eating from the usual rhythm, from
+        // today on: the past is history, and history is not rewritten by default.
+        menu.MapPost("/default-eaters", async (
+            MenuStore store,
+            GitSyncService sync,
+            DeviceContext devices,
+            AppConfigLoader config,
+            DateRangeRequest request,
+            HttpContext http) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var from = request.From < today ? today : request.From;
+
+            if (request.To.DayNumber - from.DayNumber > 400)
+            {
+                return Results.BadRequest(new { error = "That range is too long; ask for at most 400 days." });
+            }
+
+            var result = await store.ApplyDefaultEatersAsync(from, request.To, config.Current.DefaultEaters ?? [], http.RequestAborted);
+
+            if (!result.Success)
+            {
+                return Results.BadRequest(new { error = result.Error });
+            }
+
+            Attribute(true, sync, devices);
+            return Results.Ok(new { version = result.Version });
+        }).RequireRole(Section.Menu, SectionRole.Editor);
+
         // What a shift-right would cascade, so the dialog can show it before the
         // user commits to moving three other meals.
         menu.MapPost("/move/preview", (MenuStore store, MoveRequest request) =>
@@ -153,6 +183,7 @@ public static class MenuEndpoints
             MenuStore menu,
             GitSyncService sync,
             DeviceContext devices,
+            AppConfigLoader config,
             ScheduleRequest request,
             HttpContext http) =>
         {
@@ -170,6 +201,9 @@ public static class MenuEndpoints
                     Notes = taken.Notes,
                     RequestedBy = taken.By,
                     Status = EntryStatus.Requested,
+
+                    // A new meal starts with the usual people for that slot and day.
+                    Eaters = EaterDefaults.For(config.Current.DefaultEaters ?? [], request.Date, request.Slot),
                 },
                 request.Date,
                 request.Slot,
@@ -265,6 +299,14 @@ public sealed record UpsertEntryRequest
 
     /// <summary>Which entry to replace when the slot holds several; appends past the end.</summary>
     public int EntryIndex { get; init; }
+}
+
+/// <summary>Body of POST /api/menu/default-eaters.</summary>
+public sealed record DateRangeRequest
+{
+    public required DateOnly From { get; init; }
+
+    public required DateOnly To { get; init; }
 }
 
 /// <summary>Body of POST /api/menu/requests.</summary>

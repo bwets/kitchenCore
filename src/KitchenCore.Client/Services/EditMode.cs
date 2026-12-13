@@ -14,6 +14,13 @@ public sealed class EditMode
 {
     public bool On { get; private set; }
 
+    /// <summary>
+    /// The shopping session being planned for, by its week: the one whose meals
+    /// are outlined when still undecided. Null means the next order not yet
+    /// placed. Shared across the views for the same reason the mode is.
+    /// </summary>
+    public DateOnly? SessionWeek { get; set; }
+
     /// <summary>Raised when the mode flips, so every view showing it redraws.</summary>
     public event Action? Changed;
 

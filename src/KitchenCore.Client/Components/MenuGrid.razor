@@ -50,7 +50,7 @@
 
         @foreach (var day in Days)
         {
-            <div class="menu-grid__cell @SlotTone.CssClass(slot.Key) @(IsToday(day.Date) ? "is-today" : null)"
+            <div class="menu-grid__cell @SlotTone.CssClass(slot.Key) @(IsToday(day.Date) ? "is-today" : null) @SessionClass(day, slot)"
                  data-drop-date="@day.Date.ToString("yyyy-MM-dd")"
                  data-drop-slot="@slot.Key">
                 @CellBody(day, slot)
@@ -81,7 +81,7 @@
 
             @foreach (var slot in Slots)
             {
-                <div class="menu-day__slot @SlotTone.CssClass(slot.Key)"
+                <div class="menu-day__slot @SlotTone.CssClass(slot.Key) @SessionClass(day, slot)"
                      data-drop-date="@day.Date.ToString("yyyy-MM-dd")"
                      data-drop-slot="@slot.Key">
                     <span class="menu-day__slotname">
@@ -141,6 +141,7 @@
                     @* data-drag-* is the whole contract with js/drag.js:
                        it finds the handle, tracks the gesture and reports
                        the drop. No pointer events cross into Blazor. *@
+                    <div class="menu-item @(entry.InCart ? "is-in-cart" : null)">
                     <button type="button"
                             class="menu-entry @(entry.Status == EntryStatus.Requested ? "is-requested" : null)"
                             title="@Tooltip(entry)"
@@ -151,7 +152,7 @@
                             @onclick="() => OnEdit.InvokeAsync(new MenuEntryRef(day.Date, slot.Key, index, entry))"
                             @oncontextmenu="() => OnMoveMenu.InvokeAsync(new MenuEntryRef(day.Date, slot.Key, index, entry))"
                             @oncontextmenu:preventDefault="Editable">
-                        <span class="menu-entry__title">@entry.Title</span>
+                        <span class="menu-entry__title @(string.IsNullOrWhiteSpace(entry.Title) ? "is-untitled" : null)">@(string.IsNullOrWhiteSpace(entry.Title) ? L["Entry_Untitled"].Value : entry.Title)</span>
 
                         @if (!string.IsNullOrWhiteSpace(entry.Notes) || entry.Links.Count > 0)
                         {
@@ -173,6 +174,64 @@
                             </span>
                         }
                     </button>
+
+                    @* Outside the button: chips and a checkbox inside one would be
+                       invalid, and a tap on them must not open the dialog. *@
+                    @if (Editable)
+                    {
+                        <div class="menu-item__meta">
+                            @{
+                                IReadOnlyList<string> suggested = entry.Eaters.Count == 0
+                                    ? EaterDefaults.For(DefaultEaters, day.Date, slot.Key)
+                                    : [];
+                            }
+
+                            <span class="eaters" role="group" aria-label="@L["Eaters_Label"]">
+                                @foreach (var person in People)
+                                {
+                                    var on = entry.Eaters.Contains(person.Key, StringComparer.OrdinalIgnoreCase);
+                                    var hint = suggested.Contains(person.Key, StringComparer.OrdinalIgnoreCase);
+                                    <button type="button"
+                                            class="eater @(on ? "is-on" : null) @(hint ? "is-suggested" : null)"
+                                            title="@(hint ? $"{person.Display} · {L["Eaters_Suggested"]}" : person.Display)"
+                                            aria-pressed="@(on ? "true" : "false")"
+                                            disabled="@Busy"
+                                            @onclick="() => ToggleEater(day.Date, slot.Key, index, entry, person.Key)">
+                                        @person.Key
+                                    </button>
+                                }
+                            </span>
+                            <label class="in-cart" title="@L["InCart_Hint"]">
+                                <input type="checkbox"
+                                       checked="@entry.InCart"
+                                       disabled="@Busy"
+                                       @onchange="() => Patch(day.Date, slot.Key, index, entry with { InCart = !entry.InCart })" />
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg>
+                                <span class="visually-hidden">@L["InCart_Label"]</span>
+                            </label>
+                        </div>
+                    }
+                    else if (entry.Eaters.Count > 0 || entry.InCart)
+                    {
+                        <div class="menu-item__meta">
+                            @if (entry.Eaters.Count > 0)
+                            {
+                                <span class="eaters" aria-label="@L["Eaters_Label"]">
+                                    @foreach (var key in entry.Eaters)
+                                    {
+                                        <span class="eater is-on" title="@PersonName(key)">@key</span>
+                                    }
+                                </span>
+                            }
+                            @if (entry.InCart)
+                            {
+                                <span class="in-cart is-on" title="@L["InCart_Label"]">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg>
+                                </span>
+                            }
+                        </div>
+                    }
+                    </div>
                 }
 
                 @if (cell.IsDuplicated)
@@ -212,6 +271,29 @@
     /// <summary>Shopping moments to draw across the days.</summary>
     [Parameter]
     public IReadOnlyList<DayMarker> Markers { get; set; } = [];
+
+    /// <summary>Who can be marked as eating, as chips on each meal in edit mode.</summary>
+    [Parameter]
+    public IReadOnlyList<PersonDefinition> People { get; set; } = [];
+
+    /// <summary>Who usually eats which slot on which day: suggested on meals nobody is marked for.</summary>
+    [Parameter]
+    public IReadOnlyList<EaterRule> DefaultEaters { get; set; } = [];
+
+    /// <summary>
+    /// The shopping session being planned. Its meals are tinted, and the ones not
+    /// yet decided -- no meal, a "?" title, nobody eating -- are outlined in red.
+    /// </summary>
+    [Parameter]
+    public ShoppingTrip? Session { get; set; }
+
+    /// <summary>A quick change is being saved; the chips wait for it.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>A change made on the grid itself: who is eating, in the cart.</summary>
+    [Parameter]
+    public EventCallback<(MenuEntryRef Ref, MenuEntry Entry)> OnPatch { get; set; }
 
     [Parameter]
     public EventCallback<(DateOnly Date, string Slot)> OnCreate { get; set; }
@@ -275,6 +357,62 @@
 
         return Slots[index].Key;
     }
+
+    /// <summary>
+    /// "is-in-session" inside the session's span; "is-undefined" too while
+    /// something is left to do: deciding it, or getting its ingredients in the
+    /// cart. An empty lunch or dinner counts; an empty snack does not -- most
+    /// days have none, and that is not something left to do.
+    /// </summary>
+    private string? SessionClass(MenuDay day, SlotDefinition slot)
+    {
+        if (Session is not { } session || !session.Covers(day.Date))
+        {
+            return null;
+        }
+
+        var cell = CellFor(day, slot.Key);
+
+        var undefined = cell is null || cell.IsEmpty
+            ? !SlotVisibility.IsOptional(slot)
+            : cell.Entries.Any(e => !MenuCompleteness.IsDone(e));
+
+        return undefined ? "is-in-session is-undefined" : "is-in-session";
+    }
+
+    private Task Patch(DateOnly date, string slot, int index, MenuEntry entry) =>
+        OnPatch.InvokeAsync((new MenuEntryRef(date, slot, index, entry), entry));
+
+    /// <summary>
+    /// Adds or removes one person, keeping config order so the chips and the file
+    /// read the same way. On a meal nobody is marked for yet, the first tap takes
+    /// the suggested people (dashed) as they are, plus whoever was tapped if they
+    /// were not among them -- so confirming the usual is one tap anywhere.
+    /// </summary>
+    private Task ToggleEater(DateOnly date, string slot, int index, MenuEntry entry, string key)
+    {
+        var current = entry.Eaters.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<string> suggested = entry.Eaters.Count == 0 ? EaterDefaults.For(DefaultEaters, date, slot) : [];
+
+        if (suggested.Count > 0)
+        {
+            current.UnionWith(suggested);
+            current.Add(key);
+        }
+        else if (!current.Remove(key))
+        {
+            current.Add(key);
+        }
+
+        var ordered = People.Select(p => p.Key).Where(current.Contains)
+            .Concat(current.Where(k => !People.Any(p => string.Equals(p.Key, k, StringComparison.OrdinalIgnoreCase))))
+            .ToList();
+
+        return Patch(date, slot, index, entry with { Eaters = ordered });
+    }
+
+    private string PersonName(string key) =>
+        People.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Display ?? key;
 
     private static MenuCell? CellFor(MenuDay day, string slot) =>
         day.Cells.FirstOrDefault(c => string.Equals(c.Slot, slot, StringComparison.OrdinalIgnoreCase));

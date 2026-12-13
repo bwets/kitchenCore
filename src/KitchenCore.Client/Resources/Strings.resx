@@ -216,4 +216,15 @@
   <data name="Shopping_AdHocHint" xml:space="preserve"><value>No fixed day: bought whenever someone goes.</value></data>
   <data name="Shopping_ClearDone" xml:space="preserve"><value>Clear done</value></data>
   <data name="Shopping_Gone" xml:space="preserve"><value>That item had already changed; here is the list as it is now.</value></data>
+  <data name="Session_Label" xml:space="preserve"><value>Shopping</value></data>
+  <data name="Session_Hint" xml:space="preserve"><value>The order being planned: its meals are tinted, and outlined in red until each is decided (title, who is eating) and its ingredients are in the cart.</value></data>
+  <data name="Eaters_Label" xml:space="preserve"><value>Who is eating</value></data>
+  <data name="InCart_Label" xml:space="preserve"><value>Ingredients in the cart</value></data>
+  <data name="InCart_Hint" xml:space="preserve"><value>Tick once everything this meal needs is in the shopping cart.</value></data>
+  <data name="Shopping_Covers" xml:space="preserve"><value>Meals</value></data>
+  <data name="Shopping_CoversHint" xml:space="preserve"><value>From the delivery to the day before the next one. Change it with the dates.</value></data>
+  <data name="Shopping_CoversFrom" xml:space="preserve"><value>Meals from</value></data>
+  <data name="Shopping_CoversTo" xml:space="preserve"><value>Meals until</value></data>
+  <data name="Eaters_Suggested" xml:space="preserve"><value>usual, tap to confirm</value></data>
+  <data name="Entry_Untitled" xml:space="preserve"><value>To decide</value></data>
 </root>

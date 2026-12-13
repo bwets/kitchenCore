@@ -93,7 +93,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
             Days = days,
             Requests = requests.List(),
             Issues = index.Issues,
-            Version = index.Version,
+            Version = MenuShardIndex.VersionOf(paths.MenuRoot),
         };
     }
 
@@ -188,7 +188,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
 
         var index = MenuShardIndex.Load(paths.MenuRoot, from, to);
 
-        if (expectedVersion is not null && expectedVersion != index.Version)
+        if (expectedVersion is not null && expectedVersion != MenuShardIndex.VersionOf(paths.MenuRoot))
         {
             return new MenuMoveResult { Success = false, Conflict = true, Error = "The menu changed on disk." };
         }
@@ -218,7 +218,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
 
         var index = MenuShardIndex.Load(paths.MenuRoot, from, to);
 
-        if (expectedVersion is not null && expectedVersion != index.Version)
+        if (expectedVersion is not null && expectedVersion != MenuShardIndex.VersionOf(paths.MenuRoot))
         {
             return new MenuMoveResult { Success = false, Conflict = true, Error = "The menu changed on disk." };
         }
@@ -227,6 +227,53 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
         var plan = DropResolver.Place(days, entry, toDate, toSlot, mode);
 
         return await ApplyAsync(index, days, plan, from, to, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fills in who is eating wherever nobody is marked yet, from the usual
+    /// rhythm: meals with no one get the default people, and a slot the rules
+    /// cover that holds nothing gets an untitled meal with them -- who is at the
+    /// table comes before what is on it. Nothing already set is touched, so it
+    /// is safe to run every time editing starts; a second run changes nothing.
+    /// </summary>
+    public async Task<MenuMoveResult> ApplyDefaultEatersAsync(
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyList<EaterRule> rules,
+        CancellationToken cancellationToken = default)
+    {
+        if (rules.Count == 0 || to < from)
+        {
+            return new MenuMoveResult { Success = true };
+        }
+
+        var index = MenuShardIndex.Load(paths.MenuRoot, from, to);
+        var days = index.Range(from, to).ToList();
+        var updated = new List<MenuDayRecord>();
+
+        for (var date = from; date <= to; date = date.AddDays(1))
+        {
+            var day = days.FirstOrDefault(d => d.Date == date) ?? new MenuDayRecord(date, []);
+
+            var slots = day.Slots
+                .Select(s => s.Entry.Eaters.Count == 0 && EaterDefaults.For(rules, date, s.Slot) is { Count: > 0 } who
+                    ? s with { Entry = s.Entry with { Eaters = [.. who] } }
+                    : s)
+                .ToList();
+
+            foreach (var slot in config.Current.OrderedSlots)
+            {
+                if (!slots.Any(s => string.Equals(s.Slot, slot.Key, StringComparison.OrdinalIgnoreCase)) &&
+                    EaterDefaults.For(rules, date, slot.Key) is { Count: > 0 } who)
+                {
+                    slots.Add(new SlotEntry(slot.Key, new MenuEntry { Title = string.Empty, Eaters = [.. who] }));
+                }
+            }
+
+            updated.Add(day with { Slots = slots });
+        }
+
+        return await ApplyAsync(index, days, new DropPlan { Days = updated }, from, to, cancellationToken);
     }
 
     /// <summary>What a shift-right would push if a new entry landed here.</summary>
@@ -265,7 +312,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
 
         if (touched.Count == 0)
         {
-            return new MenuMoveResult { Success = true, Version = index.Version, Steps = plan.Steps };
+            return new MenuMoveResult { Success = true, Version = MenuShardIndex.VersionOf(paths.MenuRoot), Steps = plan.Steps };
         }
 
         var byFile = touched
@@ -341,7 +388,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
         return new MenuMoveResult
         {
             Success = true,
-            Version = MenuShardIndex.Load(paths.MenuRoot, from, to).Version,
+            Version = MenuShardIndex.VersionOf(paths.MenuRoot),
             Steps = plan.Steps,
         };
     }
@@ -364,7 +411,8 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
 
     /// <summary>Cheap comparable form of a day, to spot which dates a plan changed.</summary>
     private static string Describe(MenuDayRecord day) =>
-        string.Join('|', day.Slots.Select(s => $"{s.Slot}:{s.Entry.Title}:{s.Entry.Notes}:{s.Entry.Status}"));
+        string.Join('|', day.Slots.Select(s =>
+            $"{s.Slot}:{s.Entry.Title}:{s.Entry.Notes}:{s.Entry.Status}:{string.Join(',', s.Entry.Eaters)}:{s.Entry.InCart}"));
 
     private async Task<MenuWriteResult> MutateAsync(
         DateOnly date,
@@ -374,7 +422,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
     {
         var index = MenuShardIndex.Load(paths.MenuRoot, date, date);
 
-        if (expectedVersion is not null && expectedVersion != index.Version)
+        if (expectedVersion is not null && expectedVersion != MenuShardIndex.VersionOf(paths.MenuRoot))
         {
             return MenuWriteResult.Conflicted();
         }
@@ -419,7 +467,7 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
             gate.Release();
         }
 
-        return MenuWriteResult.Ok(MenuShardIndex.Load(paths.MenuRoot, date, date).Version);
+        return MenuWriteResult.Ok(MenuShardIndex.VersionOf(paths.MenuRoot));
     }
 
     /// <summary>

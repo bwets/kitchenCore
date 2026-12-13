@@ -95,8 +95,13 @@ public sealed class MenuYamlWriter(IReadOnlyList<SlotDefinition> slots)
     {
         emitter.Emit(new MappingStart(null, null, true, MappingStyle.Block));
 
-        emitter.Emit(Key("title"));
-        emitter.Emit(Value(entry.Title));
+        // A meal can be "who is eating" before it is "what": no title is written
+        // rather than an empty one, which reads as a mistake in the file.
+        if (!string.IsNullOrWhiteSpace(entry.Title))
+        {
+            emitter.Emit(Key("title"));
+            emitter.Emit(Value(entry.Title));
+        }
 
         if (!string.IsNullOrWhiteSpace(entry.Notes))
         {
@@ -121,6 +126,26 @@ public sealed class MenuYamlWriter(IReadOnlyList<SlotDefinition> slots)
         {
             emitter.Emit(Key("requestedBy"));
             emitter.Emit(Value(entry.RequestedBy));
+        }
+
+        if (entry.Eaters.Count > 0)
+        {
+            // Flow style: "who: [G, A]" reads as one fact on one line.
+            emitter.Emit(Key("who"));
+            emitter.Emit(new SequenceStart(null, null, true, SequenceStyle.Flow));
+
+            foreach (var eater in entry.Eaters)
+            {
+                emitter.Emit(Value(eater));
+            }
+
+            emitter.Emit(new SequenceEnd());
+        }
+
+        if (entry.InCart)
+        {
+            emitter.Emit(Key("inCart"));
+            emitter.Emit(new Scalar(null, null, "true", ScalarStyle.Plain, true, false));
         }
 
         if (entry.Links.Count > 0)

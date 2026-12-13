@@ -21,6 +21,12 @@ public sealed record MenuEntry
     public IReadOnlyList<string> Links { get; init; } = [];
     public EntryStatus Status { get; init; } = EntryStatus.Planned;
     public string? RequestedBy { get; init; }
+
+    /// <summary>Who is eating it: <see cref="PersonDefinition.Key"/>s, in config order. Stored as <c>who:</c>.</summary>
+    public IReadOnlyList<string> Eaters { get; init; } = [];
+
+    /// <summary>Its ingredients are in the shopping cart. Ticked in edit mode, stored as <c>inCart: true</c>.</summary>
+    public bool InCart { get; init; }
 }
 
 /// <summary>

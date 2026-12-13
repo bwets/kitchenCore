@@ -35,7 +35,8 @@ public sealed record SyncState
 /// name the wrong one.
 ///
 /// On conflict the service stops rather than guessing. A menu is not worth an
-/// automatic merge that silently discards what somebody planned.
+/// automatic merge that silently discards what somebody planned. Anything else
+/// that fails -- the network, credentials -- is logged and retried.
 /// </summary>
 public sealed class GitSyncService(
     KitchenPaths paths,
@@ -46,10 +47,19 @@ public sealed class GitSyncService(
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// How soon a failed sync is tried again with no new edit to prompt it. Without
+    /// this, a commit that failed to push sat on the server until somebody happened
+    /// to change the menu again.
+    /// </summary>
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+
     private readonly ConcurrentQueue<string> _pending = new();
     private readonly SemaphoreSlim _signal = new(0);
     private string? _pendingUser;
     private DateTimeOffset _firstChange;
+    private DateTimeOffset? _retryAt;
+    private string? _retryUser;
 
     public SyncState State { get; private set; } = new();
 
@@ -87,9 +97,26 @@ public sealed class GitSyncService(
         {
             // Not a repository: the whole subsystem stays inert rather than
             // polling a folder that will never be synced.
-            logger.LogInformation("The data folder is not a git repository; sync is off.");
+            logger.LogInformation("Git sync is off: {Reason} ({Root}).", status.Reason, paths.DataRoot);
             State = new SyncState { Enabled = false };
             return;
+        }
+
+        var hasToken = config.Current.Git.Token is { Length: > 0 };
+
+        logger.LogInformation(
+            "Git sync is on for {Root}: branch {Branch}, remote {Remote}, token {Token}.",
+            paths.DataRoot,
+            status.Branch ?? "(unknown)",
+            status.RemoteUrl ?? "(none)",
+            hasToken ? "set" : "not set");
+
+        if (status.RemoteUrl is { } url && !IsHttps(url) && !hasToken)
+        {
+            logger.LogWarning(
+                "The remote {Remote} uses SSH and no token is set. A container usually has no SSH key, so pushes " +
+                "will fail. Set KITCHENCORE_GIT__TOKEN to a GitHub token with contents:write on the repository.",
+                url);
         }
 
         State = new SyncState { Enabled = true };
@@ -100,8 +127,20 @@ public sealed class GitSyncService(
             {
                 await WaitForWorkAsync(stoppingToken);
 
-                if (_pending.IsEmpty || State.Conflict is not null)
+                if (State.Conflict is not null)
                 {
+                    continue;
+                }
+
+                if (_pending.IsEmpty)
+                {
+                    if (_retryAt is { } retryAt && DateTimeOffset.UtcNow >= retryAt)
+                    {
+                        logger.LogInformation("Retrying the git sync that failed earlier.");
+                        _pendingUser ??= _retryUser;
+                        await SyncOnceAsync(stoppingToken);
+                    }
+
                     continue;
                 }
 
@@ -145,23 +184,52 @@ public sealed class GitSyncService(
         var user = Drain();
         var root = paths.DataRoot;
 
+        try
+        {
+            if (await CommitAsync(root, user, cancellationToken) && await PushAsync(root, cancellationToken))
+            {
+                _retryAt = null;
+                _retryUser = null;
+                State = State with { Pending = 0, LastSync = DateTimeOffset.UtcNow, LastError = null };
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Fail("Git sync failed unexpectedly.", ex.Message, ex);
+        }
+
+        if (State.Conflict is null)
+        {
+            // Try again later on its own: the edits are on disk (and perhaps
+            // committed), they just have not left the machine.
+            _retryAt = DateTimeOffset.UtcNow + RetryAfter;
+            _retryUser = user;
+        }
+    }
+
+    /// <summary>Commits whatever changed. True when nothing is left uncommitted.</summary>
+    private async Task<bool> CommitAsync(string root, string user, CancellationToken cancellationToken)
+    {
         // Scoped to the data folder: the repository may hold other things, and
         // this service has no business committing them.
         var add = await runner.RunAsync(root, ["add", "--", "."], cancellationToken);
 
         if (!add.Ok)
         {
-            State = State with { LastError = add.StdErr };
-            return;
+            Fail("git add failed.", add.Message);
+            return false;
         }
 
         var staged = await runner.RunAsync(root, ["diff", "--cached", "--quiet"], cancellationToken);
 
         if (staged.Ok)
         {
-            // Nothing actually changed: a save that rewrote identical bytes.
-            State = State with { Pending = 0, LastSync = DateTimeOffset.UtcNow };
-            return;
+            // Nothing new to commit -- but carry on to the push regardless: an
+            // earlier commit may still be waiting to leave. Returning here is how
+            // unpushed commits used to stay on the server for good.
+            logger.LogDebug("Nothing new to commit in {Root}.", root);
+            return true;
         }
 
         var git = config.Current.Git;
@@ -177,24 +245,29 @@ public sealed class GitSyncService(
 
         if (!commit.Ok)
         {
-            State = State with { LastError = commit.StdErr };
-            return;
+            Fail("git commit failed.", commit.Message);
+            return false;
         }
 
-        await PushAsync(root, cancellationToken);
+        logger.LogInformation("Committed menu changes by {User}.", user);
+        return true;
     }
 
-    private async Task PushAsync(string root, CancellationToken cancellationToken)
+    /// <summary>Pulls (rebasing) and pushes. True when the remote has everything.</summary>
+    private async Task<bool> PushAsync(string root, CancellationToken cancellationToken)
     {
+        // Fresh, not cached: a repository with no commits has no branch until now.
+        detector.Invalidate();
         var status = await detector.GetStatusAsync(cancellationToken);
 
         if (status.RemoteUrl is null)
         {
             // A local-only repository is a perfectly good outcome: the history is
             // being kept, there is just nowhere to send it.
-            State = State with { Pending = 0, LastSync = DateTimeOffset.UtcNow };
-            return;
+            return true;
         }
+
+        var auth = AuthArguments(status.RemoteUrl);
 
         // A brand-new remote has no branch to rebase onto, and asking git to pull
         // from one fails with "no such ref was fetched" -- which is not a
@@ -202,50 +275,114 @@ public sealed class GitSyncService(
         // sync stopped before the family's menu had ever left the machine.
         var branch = status.Branch;
         var upstream = branch is { Length: > 0 }
-            ? await runner.RunAsync(root, ["ls-remote", "--heads", "origin", branch], cancellationToken)
+            ? await runner.RunAsync(root, [.. auth, "ls-remote", "--heads", "origin", branch], cancellationToken)
             : null;
+
+        if (upstream is { Ok: false })
+        {
+            Fail($"Could not reach the remote {status.RemoteUrl}.", upstream.Message);
+            return false;
+        }
 
         if (upstream is { Ok: true, Output.Length: 0 })
         {
             // -u as well, so the branch is tracked from here on and every later
             // push is a plain one.
-            var first = await runner.RunAsync(root, ["push", "-u", "origin", branch!], cancellationToken);
+            var first = await runner.RunAsync(root, [.. auth, "push", "-u", "origin", branch!], cancellationToken);
 
-            State = first.Ok
-                ? State with { Pending = 0, LastSync = DateTimeOffset.UtcNow, LastError = null }
-                : State with { LastError = first.StdErr };
+            if (!first.Ok)
+            {
+                Fail("git push (first push of the branch) failed.", first.Message);
+                return false;
+            }
 
-            if (!first.Ok) logger.LogWarning("Git push failed. {Error}", first.StdErr);
-            return;
+            logger.LogInformation("Pushed {Branch} to {Remote} for the first time.", branch, status.RemoteUrl);
+            return true;
         }
 
         // Rebase rather than merge, so the history stays a readable list of
         // "who changed the menu when" instead of a thicket of merge commits.
-        var pull = await runner.RunAsync(root, ["pull", "--rebase", "--autostash"], cancellationToken);
+        var pull = await runner.RunAsync(root, [.. auth, "pull", "--rebase", "--autostash"], cancellationToken);
 
         if (!pull.Ok)
         {
+            var conflict = IsConflict(pull.Message);
             await runner.RunAsync(root, ["rebase", "--abort"], cancellationToken);
+
+            if (!conflict)
+            {
+                // Network, credentials, a stale lock: worth retrying, not worth
+                // stopping sync for until a person steps in.
+                Fail("git pull failed.", pull.Message);
+                return false;
+            }
 
             State = State with
             {
                 Conflict = "The menu could not be rebased onto the remote. Sync has stopped; resolve it by hand.",
-                LastError = pull.StdErr,
+                LastError = pull.Message,
             };
 
-            logger.LogWarning("Git rebase failed; automatic sync is paused. {Error}", pull.StdErr);
-            return;
+            logger.LogWarning("Git rebase hit a conflict; automatic sync is paused until resolved. {Error}", pull.Message);
+            return false;
         }
 
-        var push = await runner.RunAsync(root, ["push"], cancellationToken);
+        var push = await runner.RunAsync(root, [.. auth, "push"], cancellationToken);
 
         if (!push.Ok)
         {
-            State = State with { LastError = push.StdErr };
-            return;
+            Fail("git push failed.", push.Message);
+            return false;
         }
 
-        State = State with { Pending = 0, LastSync = DateTimeOffset.UtcNow, LastError = null };
+        if (!push.Message.Contains("Everything up-to-date", StringComparison.Ordinal))
+        {
+            logger.LogInformation("Pushed to {Remote}.", status.RemoteUrl);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Arguments that let git authenticate to GitHub with the configured token.
+    ///
+    /// The token used to be read from config and then never handed to git, so
+    /// every push depended on credentials the container does not have. An SSH
+    /// remote (git@github.com:owner/repo) is rewritten to HTTPS for the call,
+    /// since the token is an HTTPS credential and a container has no SSH key.
+    /// Nothing is written to the repository's config, and the runner masks the
+    /// header in its logs.
+    /// </summary>
+    internal string[] AuthArguments(string remoteUrl)
+    {
+        var token = config.Current.Git.Token;
+
+        if (string.IsNullOrWhiteSpace(token) || !remoteUrl.Contains("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        var basic = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"x-access-token:{token.Trim()}"));
+
+        return
+        [
+            "-c", "credential.helper=",
+            "-c", "url.https://github.com/.insteadOf=git@github.com:",
+            "-c", "url.https://github.com/.insteadOf=ssh://git@github.com/",
+            "-c", $"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}",
+        ];
+    }
+
+    private static bool IsHttps(string url) => url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsConflict(string message) =>
+        message.Contains("CONFLICT", StringComparison.Ordinal) ||
+        message.Contains("could not apply", StringComparison.OrdinalIgnoreCase);
+
+    private void Fail(string what, string message, Exception? ex = null)
+    {
+        State = State with { LastError = message };
+        logger.LogWarning(ex, "{What} Retrying in {Minutes} minutes. git said: {Error}", what, RetryAfter.TotalMinutes, message);
     }
 
     /// <summary>Empties the queue, returning who to attribute the commit to.</summary>

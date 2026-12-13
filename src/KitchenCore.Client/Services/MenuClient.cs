@@ -54,6 +54,17 @@ public sealed class MenuClient(HttpClient http)
         return SendAsync(request, version, cancellationToken);
     }
 
+    /// <summary>Fills in the usual people wherever nobody is marked yet, today onward. See MenuStore.ApplyDefaultEatersAsync.</summary>
+    public Task<MenuWriteOutcome> ApplyDefaultEatersAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "api/menu/default-eaters")
+        {
+            Content = JsonContent.Create(new { from = Iso(from), to = Iso(to) }),
+        };
+
+        return SendAsync(request, null, cancellationToken);
+    }
+
     public Task<MenuWriteOutcome> DeleteAsync(
         DateOnly date,
         string slot,

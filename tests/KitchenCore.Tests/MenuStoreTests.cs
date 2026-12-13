@@ -214,6 +214,75 @@ public class MenuStoreTests
     }
 
     [Fact]
+    public async Task A_view_of_one_year_can_move_into_the_next_once_its_file_exists()
+    {
+        using var scenario = FixtureScenario.Open("basic");
+
+        var december = new DateOnly(2026, 12, 15);
+        var january = new DateOnly(2027, 1, 4);
+
+        // Next year's file exists already, as it does after the first meal planned there.
+        await scenario.Store.UpsertAsync(december, "dinner", new MenuEntry { Title = "Chili" });
+        await scenario.Store.UpsertAsync(january.AddDays(1), "dinner", new MenuEntry { Title = "Soupe" });
+
+        // A December week reads only 2026; the move reads 60 days ahead, so 2027 too.
+        // Both must agree on the version, or the drag fails as a conflict nobody caused.
+        var version = scenario.Store.LoadRange(december.AddDays(-1), december.AddDays(5)).Version;
+
+        var result = await scenario.Store.MoveAsync(
+            december, "dinner", 0, january, "dinner", expectedVersion: version);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("Chili", TitleAt(scenario.Store.LoadRange(january, january), january, "dinner"));
+
+        // And an edit from a view spanning New Year checks against the same version.
+        var spanning = scenario.Store.LoadRange(new DateOnly(2026, 12, 28), new DateOnly(2027, 1, 3)).Version;
+        var edit = await scenario.Store.UpsertAsync(
+            new DateOnly(2026, 12, 29), "lunch", new MenuEntry { Title = "Restes" }, expectedVersion: spanning);
+
+        Assert.True(edit.Success);
+    }
+
+    [Fact]
+    public async Task Default_eaters_fill_only_the_gaps_and_empty_slots_become_untitled_meals()
+    {
+        using var scenario = FixtureScenario.Open("basic");
+
+        var saturday = new DateOnly(2027, 6, 5);
+        var sunday = saturday.AddDays(1);
+
+        await scenario.Store.UpsertAsync(saturday, "lunch", new MenuEntry { Title = "Galettes" });
+        await scenario.Store.UpsertAsync(saturday, "dinner", new MenuEntry { Title = "Pizza", Eaters = ["G"] });
+
+        var result = await scenario.Store.ApplyDefaultEatersAsync(saturday, sunday, EaterDefaults.BuiltIn());
+        Assert.True(result.Success, result.Error);
+
+        var range = scenario.Store.LoadRange(saturday, sunday);
+        MenuEntry At(DateOnly d, string slot) => CellAt(range, d, slot).Entries.Single();
+
+        // Nobody marked: the usual people.
+        Assert.Equal(["G", "A", "O", "C"], At(saturday, "lunch").Eaters);
+
+        // Already marked: left alone.
+        Assert.Equal(["G"], At(saturday, "dinner").Eaters);
+
+        // Empty: an untitled meal with who is eating.
+        Assert.Equal(string.Empty, At(sunday, "lunch").Title);
+        Assert.Equal(["A", "O", "C"], At(sunday, "dinner").Eaters);
+
+        // Slots with no rule stay empty.
+        Assert.True(CellAt(range, sunday, "gouter").IsEmpty);
+
+        // And an untitled meal is written without a title line.
+        Assert.DoesNotContain("title: ''", scenario.ReadMenuFile("2027.yaml"));
+
+        // A second run changes nothing.
+        var before = scenario.ReadMenuFile("2027.yaml");
+        await scenario.Store.ApplyDefaultEatersAsync(saturday, sunday, EaterDefaults.BuiltIn());
+        Assert.Equal(before, scenario.ReadMenuFile("2027.yaml"));
+    }
+
+    [Fact]
     public async Task Writing_leaves_every_other_day_untouched()
     {
         using var scenario = FixtureScenario.Open("basic");

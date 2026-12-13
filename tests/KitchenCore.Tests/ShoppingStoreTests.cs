@@ -187,9 +187,50 @@ public class ShoppingStoreTests
 
         var trips = scenario.Shopping.Trips(new DateOnly(2026, 10, 5), new DateOnly(2026, 10, 25));
 
-        Assert.Equal([new DateOnly(2026, 10, 5), ThisWeek, ThisWeek.AddDays(7)], trips.Select(t => t.Week));
-        Assert.True(trips[0].Placed);
-        Assert.Equal(new DateTime(2026, 10, 7, 19, 0, 0), trips[0].Order.At);
+        // The week before is there too: its delivery feeds the first days of the
+        // range, so the menu can pick it as the session it is planning for.
+        Assert.Equal(
+            [new DateOnly(2026, 9, 28), new DateOnly(2026, 10, 5), ThisWeek, ThisWeek.AddDays(7)],
+            trips.Select(t => t.Week));
+        Assert.True(trips[0].CoversTo >= new DateOnly(2026, 10, 5));
+        Assert.True(trips[1].Placed);
+        Assert.Equal(new DateTime(2026, 10, 7, 19, 0, 0), trips[1].Order.At);
+    }
+
+    [Fact]
+    public void A_trip_covers_its_delivery_day_up_to_the_day_before_the_next_delivery()
+    {
+        using var scenario = FixtureScenario.Open("shopping");
+
+        var trip = scenario.Shopping.Session(ThisWeek).Trip;
+        var next = scenario.Shopping.Session(ThisWeek.AddDays(7)).Trip;
+
+        Assert.False(trip.CoverageSet);
+        Assert.Equal(trip.Delivery.Date, trip.CoversFrom);
+        Assert.Equal(next.Delivery.Date.AddDays(-1), trip.CoversTo);
+    }
+
+    [Fact]
+    public async Task A_span_set_on_the_week_is_kept_and_reset_with_the_dates()
+    {
+        using var scenario = FixtureScenario.Open("shopping");
+
+        var trip = scenario.Shopping.Session(ThisWeek).Trip;
+        await scenario.Shopping.SetScheduleAsync(ThisWeek, new KitchenCore.Shared.ShoppingScheduleUpdate
+        {
+            Order = trip.Order.At,
+            Delivery = trip.Delivery.At,
+            CoversFrom = new DateOnly(2026, 10, 16),
+            CoversTo = new DateOnly(2026, 10, 25),
+        });
+
+        var set = scenario.Shopping.Session(ThisWeek).Trip;
+        Assert.True(set.CoverageSet);
+        Assert.Equal(new DateOnly(2026, 10, 16), set.CoversFrom);
+        Assert.Equal(new DateOnly(2026, 10, 25), set.CoversTo);
+
+        await scenario.Shopping.ClearScheduleAsync(ThisWeek);
+        Assert.False(scenario.Shopping.Session(ThisWeek).Trip.CoverageSet);
     }
 
     [Fact]

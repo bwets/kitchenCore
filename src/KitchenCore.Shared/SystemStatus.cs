@@ -60,6 +60,12 @@ public sealed record SystemStatus
 {
     public required GitStatus Git { get; init; }
     public required IReadOnlyList<SlotDefinition> Slots { get; init; }
+
+    /// <summary>Who can be marked as eating a meal, in display order.</summary>
+    public IReadOnlyList<PersonDefinition> People { get; init; } = [];
+
+    /// <summary>Who a meal starts with, by slot and weekday. See <see cref="EaterDefaults"/>.</summary>
+    public IReadOnlyList<EaterRule> DefaultEaters { get; init; } = [];
     /// <summary>First day of the week. Monday for this family.</summary>
     public DayOfWeek WeekStart { get; init; } = DayOfWeek.Monday;
 

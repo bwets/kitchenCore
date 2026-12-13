@@ -36,6 +36,11 @@
         </select>
     </label>
 
+    @if (Editable && Trips.Count > 0)
+    {
+        <SessionPicker Trips="@Trips" Selected="@Session" OnSelected="OnSessionChanged" />
+    }
+
     <MenuTools Loading="Loading"
                OnRefresh="RefreshAsync"
                CanEdit="CanEdit"
@@ -67,6 +72,11 @@
                           Label="@BandLabel(band)"
                           Slots="@VisibleSlots(band)"
                           Markers="@Markers"
+                          People="@People"
+                          DefaultEaters="@DefaultEaters"
+                          Session="@Session"
+                          Busy="@Saving"
+                          OnPatch="OnPatchAsync"
                           Editable="Editable"
                           OnCreate="OnCreate"
                           OnEdit="OnEdit"
