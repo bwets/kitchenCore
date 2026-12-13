@@ -12,8 +12,9 @@ living there.
 Identity is the (date, slot) pair. No ids.
 
 ```yaml
-# data/menu/2026.yaml -- shards are 2026.yaml, 2026-1.yaml, ...; the loader
-# globs 2026*.yaml, merges them, and remembers which file each date came from.
+# data/menu/2026/2026-09.yaml -- one file per month. Year files from before
+# (2026.yaml, hand-split 2026-1.yaml) are still read, and split into months at
+# startup unless that could lose something (then left, with a warning logged).
 year: 2026
 days:
   2026-09-23:
@@ -42,7 +43,8 @@ Undated "any day" requests live in `data/menu/requests.yaml` as a plain
 sequence, addressed by ordinal and guarded by title.
 
 Shopping is one session per week, keyed by the week's first day, one file per
-year (`data/shopping/2026.yaml`). Items are addressed like requests: ordinal
+month of the week's first day (`data/shopping/2026/2026-10.yaml`); an old year file
+is split the same way. Items are addressed like requests: ordinal
 plus title guard.
 
 ```yaml

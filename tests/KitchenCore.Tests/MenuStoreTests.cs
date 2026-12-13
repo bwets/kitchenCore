@@ -36,25 +36,54 @@ public class MenuStoreTests
     }
 
     [Fact]
-    public void A_brand_new_date_goes_to_the_highest_numbered_shard()
+    public void A_brand_new_date_goes_to_its_month_file_even_beside_year_files()
     {
         using var scenario = FixtureScenario.Open("sharded");
 
         var index = MenuShardIndex.Load(scenario.MenuRoot, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
 
-        // 2026-08-15 is in no file yet. It belongs in the later shard, which is
-        // where whoever split the year put the second half.
-        Assert.EndsWith("2026-1.yaml", index.TargetFileFor(new DateOnly(2026, 8, 15), scenario.MenuRoot));
+        // 2026-08-15 is in no file yet; the old shards are not where new dates go.
+        Assert.Equal(
+            Path.Combine(scenario.MenuRoot, "2026", "2026-08.yaml"),
+            index.TargetFileFor(new DateOnly(2026, 8, 15), scenario.MenuRoot));
     }
 
     [Fact]
-    public void A_year_with_no_file_at_all_gets_one_named_after_it()
+    public async Task Year_files_split_into_months_and_read_the_same()
     {
         using var scenario = FixtureScenario.Open("sharded");
 
-        var index = MenuShardIndex.Load(scenario.MenuRoot, new DateOnly(2030, 1, 1), new DateOnly(2030, 12, 31));
+        var before = MenuShardIndex.LoadAll(scenario.MenuRoot).Range(DateOnly.MinValue, DateOnly.MaxValue)
+            .Select(d => (d.Date, Titles: string.Join('|', d.Slots.Select(s => $"{s.Slot}={s.Entry.Title}"))))
+            .ToList();
 
-        Assert.EndsWith("2030.yaml", index.TargetFileFor(new DateOnly(2030, 4, 1), scenario.MenuRoot));
+        var result = await scenario.Store.SplitYearFilesAsync(CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal(["2026-1.yaml", "2026.yaml"], result.Split.Order());
+        Assert.All(scenario.MenuFileNames().Where(n => n != "requests.yaml"), name => Assert.Matches(@"^2026/2026-\d\d\.yaml$", name));
+
+        var after = MenuShardIndex.LoadAll(scenario.MenuRoot);
+        Assert.Empty(after.Issues);
+        Assert.Equal(before, after.Range(DateOnly.MinValue, DateOnly.MaxValue)
+            .Select(d => (d.Date, Titles: string.Join('|', d.Slots.Select(s => $"{s.Slot}={s.Entry.Title}"))))
+            .ToList());
+
+        // Once is enough: a second start finds nothing to do.
+        Assert.Empty((await scenario.Store.SplitYearFilesAsync(CancellationToken.None)).Split);
+    }
+
+    [Fact]
+    public async Task A_year_file_that_does_not_read_cleanly_is_left_alone()
+    {
+        using var scenario = FixtureScenario.Open("legacy");
+        var names = scenario.MenuFileNames().ToList();
+
+        var result = await scenario.Store.SplitYearFilesAsync(CancellationToken.None);
+
+        Assert.NotEmpty(result.Skipped);
+        Assert.All(result.Skipped, reason => Assert.DoesNotContain(reason, result.Split));
+        Assert.Subset(scenario.MenuFileNames().ToHashSet(), names.Where(n => result.Skipped.Any(s => s.StartsWith(n, StringComparison.Ordinal))).ToHashSet());
     }
 
     [Fact]
@@ -151,7 +180,7 @@ public class MenuStoreTests
     }
 
     [Fact]
-    public async Task Upsert_on_a_new_date_creates_the_year_file()
+    public async Task Upsert_on_a_new_date_creates_its_month_file()
     {
         using var scenario = FixtureScenario.Open("empty");
 
@@ -159,7 +188,7 @@ public class MenuStoreTests
         var result = await scenario.Store.UpsertAsync(date, "dinner", new MenuEntry { Title = "Poisson d'avril" });
 
         Assert.True(result.Success);
-        Assert.Equal(["2027.yaml"], scenario.MenuFileNames());
+        Assert.Equal(["2027/2027-04.yaml"], scenario.MenuFileNames());
     }
 
     [Fact]
@@ -274,12 +303,12 @@ public class MenuStoreTests
         Assert.True(CellAt(range, sunday, "gouter").IsEmpty);
 
         // And an untitled meal is written without a title line.
-        Assert.DoesNotContain("title: ''", scenario.ReadMenuFile("2027.yaml"));
+        Assert.DoesNotContain("title: ''", scenario.ReadMenuFile("2027/2027-06.yaml"));
 
         // A second run changes nothing.
-        var before = scenario.ReadMenuFile("2027.yaml");
+        var before = scenario.ReadMenuFile("2027/2027-06.yaml");
         await scenario.Store.ApplyDefaultEatersAsync(saturday, sunday, EaterDefaults.BuiltIn());
-        Assert.Equal(before, scenario.ReadMenuFile("2027.yaml"));
+        Assert.Equal(before, scenario.ReadMenuFile("2027/2027-06.yaml"));
     }
 
     [Fact]

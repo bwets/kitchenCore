@@ -42,6 +42,75 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
     private static readonly Dictionary<string, SemaphoreSlim> Locks = [];
     private static readonly Lock LocksGate = new();
 
+    /// <summary>
+    /// Splits every year file (<c>2026.yaml</c>, <c>2026-1.yaml</c>) into month files
+    /// (<c>2026/2026-12.yaml</c>), once, at startup. A file is left exactly as it is
+    /// when splitting it could lose anything: it did not read cleanly, or one of its
+    /// dates is in a month file already. Those come back as <c>Skipped</c>, with the
+    /// reason, for a person to sort out; their dates keep working where they are.
+    /// </summary>
+    public async Task<LayoutSplit> SplitYearFilesAsync(CancellationToken cancellationToken)
+    {
+        var split = new List<string>();
+        var skipped = new List<string>();
+        var writer = new MenuYamlWriter(config.Current.OrderedSlots);
+
+        foreach (var path in MenuShardIndex.YearFiles(paths.MenuRoot).ToList())
+        {
+            var name = Path.GetFileName(path);
+            var file = MenuYamlReader.Read(path, await File.ReadAllTextAsync(path, cancellationToken));
+
+            if (file.Issues.FirstOrDefault(LosesContent) is { } issue)
+            {
+                skipped.Add($"{name}: {issue.Message}");
+                continue;
+            }
+
+            var months = new List<(string Path, List<MenuDayRecord> Days)>();
+            string? clash = null;
+
+            foreach (var group in file.Days.GroupBy(d => MenuShardIndex.MonthFile(paths.MenuRoot, d.Date)))
+            {
+                var existing = File.Exists(group.Key)
+                    ? MenuYamlReader.Read(group.Key, await File.ReadAllTextAsync(group.Key, cancellationToken)).Days
+                    : [];
+
+                if (existing.FirstOrDefault(d => group.Any(g => g.Date == d.Date)) is { } both)
+                {
+                    clash = $"{both.Date:yyyy-MM-dd} is also in {Path.GetFileName(group.Key)}";
+                    break;
+                }
+
+                months.Add((group.Key, [.. existing, .. group]));
+            }
+
+            if (clash is not null)
+            {
+                skipped.Add($"{name}: {clash}");
+                continue;
+            }
+
+            foreach (var (monthPath, days) in months)
+            {
+                await WriteAtomicAsync(monthPath, writer.Write(days[0].Date.Year, days), cancellationToken);
+            }
+
+            File.Delete(path);
+            split.Add(name);
+        }
+
+        return new LayoutSplit(split, skipped);
+
+        // What the reader had to drop or could not place. A repeated slot or a
+        // year that disagrees with the name reads fine and is written back whole.
+        static bool LosesContent(DataIssue issue) =>
+            issue.Message.Contains("could not be parsed", StringComparison.Ordinal) ||
+            issue.Message.Contains("does not contain a mapping", StringComparison.Ordinal) ||
+            issue.Message.Contains("no 'days' section", StringComparison.Ordinal) ||
+            issue.Message.Contains("'days' is not", StringComparison.Ordinal) ||
+            issue.Message.Contains("was skipped", StringComparison.Ordinal) && !issue.Message.Contains("is empty", StringComparison.Ordinal);
+    }
+
     /// <summary>Loads a date range, including days that have no entries.</summary>
     public MenuRangeResponse LoadRange(DateOnly from, DateOnly to)
     {
@@ -513,4 +582,11 @@ public sealed record MenuMoveResult
 
     /// <summary>The shift-right cascade, if there was one.</summary>
     public IReadOnlyList<ShiftStep> Steps { get; init; } = [];
+}
+
+/// <summary>What splitting year files into months did: the files split, and the ones left alone, with why.</summary>
+public sealed record LayoutSplit(IReadOnlyList<string> Split, IReadOnlyList<string> Skipped)
+{
+    public static LayoutSplit operator +(LayoutSplit a, LayoutSplit b) =>
+        new([.. a.Split, .. b.Split], [.. a.Skipped, .. b.Skipped]);
 }

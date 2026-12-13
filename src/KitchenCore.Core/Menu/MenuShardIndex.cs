@@ -7,12 +7,12 @@ namespace KitchenCore.Core.Menu;
 /// <summary>
 /// Knows which file every date lives in.
 ///
-/// Shards are arbitrary: 2026.yaml and 2026-1.yaml are both just "part of 2026",
-/// split by hand whenever a year file gets unwieldy. So the index globs every
-/// file for a year, merges them, and remembers where each date came from --
-/// edits go back to their own file, and only genuinely new dates need a rule.
-/// That rule is the highest-numbered shard for the year, which is where a person
-/// splitting a file puts the later part.
+/// The menu is one file per month, <c>menu/2026/2026-12.yaml</c>. Year files from
+/// before that -- <c>menu/2026.yaml</c>, and hand-split shards <c>2026-1.yaml</c> --
+/// are still read, and their dates still written back to them, until
+/// <see cref="MenuStore.SplitYearFilesAsync"/> splits them into months. So the
+/// index globs both, merges them, and remembers where each date came from: edits
+/// go back to their own file, and a new date goes to its month's file.
 /// </summary>
 public sealed partial class MenuShardIndex
 {
@@ -58,20 +58,16 @@ public sealed partial class MenuShardIndex
     public IReadOnlyList<DataIssue> Issues => _issues;
 
     /// <summary>
-    /// The menu's ETag: a hash over every shard in the folder, not just the ones
-    /// a range loaded. A view and a write load different spans -- a December week
-    /// reads only 2026, a move reads 60 days past its target and so 2027 as well,
-    /// an edit reads one date's year -- and per-span hashes made those disagree
-    /// whenever another year's file existed: every drag in late autumn failed as
-    /// "someone else changed this week" the moment next year's file appeared.
+    /// The menu's ETag: a hash over every menu file, not just the ones a range
+    /// loaded. A view and a write load different spans -- a December week reads
+    /// only 2026, a move reads 60 days past its target and so 2027 as well -- and
+    /// per-span hashes made those disagree whenever another year's file existed:
+    /// every drag in late autumn failed as "someone else changed this week".
     /// </summary>
-    public static string VersionOf(string menuRoot) => MenuYamlReader.HashOf(string.Join('|', ShardPaths(menuRoot)
+    public static string VersionOf(string menuRoot) => MenuYamlReader.HashOf(string.Join('|', Candidates(menuRoot)
+        .Select(c => c.Path)
         .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-        .Select(path => $"{Path.GetFileName(path)}:{MenuYamlReader.HashOf(File.ReadAllText(path))}")));
-
-    private static IEnumerable<string> ShardPaths(string menuRoot) => Directory.Exists(menuRoot)
-        ? Directory.EnumerateFiles(menuRoot, "*.yaml").Where(path => ShardPattern().IsMatch(Path.GetFileName(path)))
-        : [];
+        .Select(path => $"{Path.GetRelativePath(menuRoot, path).Replace('\\', '/')}:{MenuYamlReader.HashOf(File.ReadAllText(path))}")));
 
     public MenuDayRecord? Day(DateOnly date) => _days.GetValueOrDefault(date);
 
@@ -81,85 +77,94 @@ public sealed partial class MenuShardIndex
     /// <summary>The file a date currently lives in, or null if it is not stored yet.</summary>
     public string? FileFor(DateOnly date) => _dateToFile.GetValueOrDefault(date);
 
-    /// <summary>
-    /// Where a date should be written: its own file if it already exists, otherwise
-    /// the highest-numbered shard for that year, creating &lt;year&gt;.yaml if the
-    /// year has no file at all.
-    /// </summary>
-    public string TargetFileFor(DateOnly date, string menuRoot)
-    {
-        if (FileFor(date) is { } existing)
-        {
-            return existing;
-        }
+    /// <summary>Where a date should be written: its own file if it is stored already, else its month's.</summary>
+    public string TargetFileFor(DateOnly date, string menuRoot) => FileFor(date) ?? MonthFile(menuRoot, date);
 
-        var candidates = Files
-            .Where(f => f.Year == date.Year)
-            .Select(f => (File: f, Shard: ShardNumber(Path.GetFileName(f.Path))))
-            .OrderByDescending(x => x.Shard)
-            .ToList();
-
-        return candidates.Count > 0
-            ? candidates[0].File.Path
-            : Path.Combine(menuRoot, $"{date.Year}.yaml");
-    }
+    /// <summary><c>menu/2026/2026-12.yaml</c>.</summary>
+    public static string MonthFile(string root, DateOnly date) =>
+        Path.Combine(root, date.Year.ToString("D4", CultureInfo.InvariantCulture), $"{date:yyyy-MM}.yaml");
 
     /// <summary>
-    /// Loads every shard whose year intersects the range. A week spanning New Year
-    /// touches two years, which is the whole reason this takes a range rather than
-    /// a single year.
+    /// Loads every file whose year intersects the range. A week spanning New Year
+    /// touches two years, which is the whole reason this takes a range.
     /// </summary>
     public static MenuShardIndex Load(string menuRoot, DateOnly from, DateOnly to)
     {
         var years = Enumerable.Range(from.Year, to.Year - from.Year + 1).ToHashSet();
-        return LoadFiles(menuRoot, f => years.Contains(f.Year));
+        return LoadFiles(menuRoot, c => years.Contains(c.Year));
     }
 
-    /// <summary>Loads every shard in the folder. Used for the title autocomplete and by tests.</summary>
+    /// <summary>Loads every menu file. Used for the title autocomplete and by tests.</summary>
     public static MenuShardIndex LoadAll(string menuRoot) => LoadFiles(menuRoot, _ => true);
 
-    private static MenuShardIndex LoadFiles(string menuRoot, Func<(int Year, int Shard), bool> include)
-    {
-        var files = new List<MenuFile>();
+    /// <summary>The year files (and hand-split shards) still waiting to be split into months.</summary>
+    public static IEnumerable<string> YearFiles(string menuRoot) =>
+        Candidates(menuRoot).Where(c => !c.Monthly).Select(c => c.Path);
 
+    private static MenuShardIndex LoadFiles(string menuRoot, Func<Candidate, bool> include) =>
+        new([.. Candidates(menuRoot)
+            .Where(include)
+            // Deterministic order so "which file wins" for a duplicate date is
+            // stable across machines and runs: year files first, as the older.
+            .OrderBy(c => c.Year)
+            .ThenBy(c => c.Monthly)
+            .ThenBy(c => c.Number)
+            .Select(c => MenuYamlReader.Read(c.Path, File.ReadAllText(c.Path)))]);
+
+    private sealed record Candidate(string Path, int Year, int Number, bool Monthly);
+
+    private static IEnumerable<Candidate> Candidates(string menuRoot)
+    {
         if (!Directory.Exists(menuRoot))
         {
-            return new MenuShardIndex(files);
+            yield break;
         }
 
-        var candidates = Directory
-            .EnumerateFiles(menuRoot, "*.yaml")
-            .Select(path => (Path: path, Match: ShardPattern().Match(Path.GetFileName(path))))
-            .Where(x => x.Match.Success)
-            .Select(x => (
-                x.Path,
-                Year: int.Parse(x.Match.Groups["year"].Value, CultureInfo.InvariantCulture),
-                Shard: x.Match.Groups["shard"].Success
-                    ? int.Parse(x.Match.Groups["shard"].Value, CultureInfo.InvariantCulture)
-                    : 0))
-            .Where(x => include((x.Year, x.Shard)))
-            // Deterministic order so "which file wins" for a duplicate date is
-            // stable across machines and runs.
-            .OrderBy(x => x.Year)
-            .ThenBy(x => x.Shard);
-
-        foreach (var candidate in candidates)
+        foreach (var path in Directory.EnumerateFiles(menuRoot, "*.yaml"))
         {
-            files.Add(MenuYamlReader.Read(candidate.Path, File.ReadAllText(candidate.Path)));
+            var match = ShardPattern().Match(Path.GetFileName(path));
+
+            if (match.Success)
+            {
+                yield return new Candidate(
+                    path,
+                    int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture),
+                    match.Groups["shard"].Success ? int.Parse(match.Groups["shard"].Value, CultureInfo.InvariantCulture) : 0,
+                    Monthly: false);
+            }
         }
 
-        return new MenuShardIndex(files);
+        foreach (var folder in Directory.EnumerateDirectories(menuRoot))
+        {
+            if (!YearPattern().IsMatch(Path.GetFileName(folder)))
+            {
+                continue;
+            }
+
+            foreach (var path in Directory.EnumerateFiles(folder, "*.yaml"))
+            {
+                var match = MonthPattern().Match(Path.GetFileName(path));
+
+                if (match.Success && match.Groups["year"].Value == Path.GetFileName(folder))
+                {
+                    yield return new Candidate(
+                        path,
+                        int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture),
+                        int.Parse(match.Groups["month"].Value, CultureInfo.InvariantCulture),
+                        Monthly: true);
+                }
+            }
+        }
     }
 
-    internal static int ShardNumber(string fileName)
-    {
-        var match = ShardPattern().Match(fileName);
-        return match.Success && match.Groups["shard"].Success
-            ? int.Parse(match.Groups["shard"].Value, CultureInfo.InvariantCulture)
-            : 0;
-    }
-
-    /// <summary>Matches 2026.yaml and 2026-1.yaml, and nothing else in the folder.</summary>
+    /// <summary>Year files: 2026.yaml and hand-split 2026-1.yaml, at the menu root.</summary>
     [GeneratedRegex(@"^(?<year>\d{4})(?:-(?<shard>\d+))?\.ya?ml$", RegexOptions.IgnoreCase)]
     private static partial Regex ShardPattern();
+
+    [GeneratedRegex(@"^\d{4}$")]
+    private static partial Regex YearPattern();
+
+    /// <summary>Month files: 2026/2026-12.yaml.</summary>
+    [GeneratedRegex(@"^(?<year>\d{4})-(?<month>0[1-9]|1[0-2])\.ya?ml$", RegexOptions.IgnoreCase)]
+    private static partial Regex MonthPattern();
 }

@@ -93,14 +93,15 @@ public sealed class FixtureScenario : IDisposable
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(MenuRoot, "*.yaml"))
+        foreach (var file in Directory.EnumerateFiles(MenuRoot, "*.yaml", SearchOption.AllDirectories))
         {
             File.Delete(file);
         }
     }
 
     public IEnumerable<string> MenuFileNames() => Directory.Exists(MenuRoot)
-        ? Directory.EnumerateFiles(MenuRoot, "*.yaml").Select(f => Path.GetFileName(f))
+        ? Directory.EnumerateFiles(MenuRoot, "*.yaml", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(MenuRoot, f).Replace(Path.DirectorySeparatorChar, '/'))
         : [];
 
     public void Dispose()

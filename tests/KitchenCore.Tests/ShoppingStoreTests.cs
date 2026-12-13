@@ -163,6 +163,27 @@ public class ShoppingStoreTests
     }
 
     [Fact]
+    public async Task A_year_file_splits_into_months_and_reads_the_same()
+    {
+        using var scenario = FixtureScenario.Open("shopping");
+        var yearFile = Path.Combine(scenario.Paths.ShoppingRoot, "2026.yaml");
+        Assert.True(File.Exists(yearFile));
+
+        var before = scenario.Shopping.Trips(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
+        var items = scenario.Shopping.Session(ThisWeek).Items.Select(i => i.Title).ToList();
+
+        var result = await scenario.Shopping.SplitYearFilesAsync(CancellationToken.None);
+
+        Assert.Equal(["shopping/2026.yaml"], result.Split);
+        Assert.False(File.Exists(yearFile));
+        Assert.True(Directory.EnumerateFiles(Path.Combine(scenario.Paths.ShoppingRoot, "2026"), "2026-*.yaml").Any());
+        Assert.Equal(items, scenario.Shopping.Session(ThisWeek).Items.Select(i => i.Title));
+        Assert.Equal(
+            before.Select(t => (t.Week, t.Delivery.At)),
+            scenario.Shopping.Trips(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31)).Select(t => (t.Week, t.Delivery.At)));
+    }
+
+    [Fact]
     public async Task Items_round_trip_through_the_file()
     {
         using var scenario = FixtureScenario.Open("empty");
@@ -175,7 +196,7 @@ public class ShoppingStoreTests
         Assert.Equal("Papa", item.By);
         Assert.True(item.Done);
 
-        var yaml = File.ReadAllText(Path.Combine(scenario.Paths.ShoppingRoot, "2026.yaml"));
+        var yaml = File.ReadAllText(Path.Combine(scenario.Paths.ShoppingRoot, "2026", "2026-10.yaml"));
         Assert.Contains("2026-10-12:", yaml);
         Assert.Contains("title: Lait", yaml);
     }
@@ -325,7 +346,7 @@ public class ShoppingStoreTests
             [ShoppingItemStatus.Bought, ShoppingItemStatus.NotFound, ShoppingItemStatus.Refused],
             scenario.Shopping.Session(ThisWeek).Items.Select(i => i.Status));
 
-        var yaml = File.ReadAllText(Path.Combine(scenario.Paths.ShoppingRoot, "2026.yaml"));
+        var yaml = File.ReadAllText(Path.Combine(scenario.Paths.ShoppingRoot, "2026", "2026-10.yaml"));
         Assert.Contains("status: notFound", yaml);
     }
 

@@ -406,9 +406,7 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
 
         try
         {
-            var weekly = Directory.Exists(paths.ShoppingRoot)
-                ? Directory.EnumerateFiles(paths.ShoppingRoot, "*.yaml").SelectMany(file => Load(file).Weeks.Values).SelectMany(week => week.Items)
-                : [];
+            var weekly = AllWeekFiles().SelectMany(file => Load(file).Weeks.Values).SelectMany(week => week.Items);
 
             var adHoc = Directory.Exists(ListsRoot)
                 ? Directory.EnumerateFiles(ListsRoot, "*.yaml").SelectMany(file => LoadList(file).Items)
@@ -653,7 +651,44 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
             ? at
             : null;
 
-    private string FileFor(int year) => Path.Combine(paths.ShoppingRoot, $"{year}.yaml");
+    /// <summary>A pre-monthly year file, <c>shopping/2026.yaml</c>: still read, never written to again.</summary>
+    private string YearFileFor(int year) => Path.Combine(paths.ShoppingRoot, $"{year}.yaml");
+
+    /// <summary>A week lives in the month of its first day: <c>shopping/2026/2026-12.yaml</c>.</summary>
+    private string MonthFileFor(DateOnly week) =>
+        Path.Combine(paths.ShoppingRoot, week.Year.ToString("D4", CultureInfo.InvariantCulture), $"{week:yyyy-MM}.yaml");
+
+    private static string WeekKey(DateOnly week) => week.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>A year's week files: its old year file if any, then its month files.</summary>
+    private IEnumerable<string> WeekFilesOf(int year)
+    {
+        if (File.Exists(YearFileFor(year)))
+        {
+            yield return YearFileFor(year);
+        }
+
+        var folder = Path.Combine(paths.ShoppingRoot, year.ToString("D4", CultureInfo.InvariantCulture));
+
+        if (Directory.Exists(folder))
+        {
+            foreach (var path in Directory.EnumerateFiles(folder, $"{year:D4}-*.yaml").Order(StringComparer.Ordinal))
+            {
+                yield return path;
+            }
+        }
+    }
+
+    /// <summary>Every week file of every year -- not the ad hoc lists.</summary>
+    private IEnumerable<string> AllWeekFiles() => Directory.Exists(paths.ShoppingRoot)
+        ? Directory.EnumerateFiles(paths.ShoppingRoot, "*.yaml")
+            .Select(path => Path.GetFileNameWithoutExtension(path))
+            .Concat(Directory.EnumerateDirectories(paths.ShoppingRoot).Select(Path.GetFileName)!)
+            .Select(name => int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var year) && name!.Length == 4 ? year : 0)
+            .Where(year => year > 0)
+            .Distinct()
+            .SelectMany(WeekFilesOf)
+        : [];
 
     /// <summary>Every stored week in a span of years, keyed by its date.</summary>
     private Dictionary<DateOnly, ShoppingWeekRecord> LoadWeeks(int fromYear, int toYear)
@@ -662,7 +697,8 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
 
         for (var year = fromYear; year <= toYear; year++)
         {
-            foreach (var (key, record) in Load(FileFor(year)).Weeks)
+            // Month files after the year file, so a week in both reads as its month's.
+            foreach (var (key, record) in WeekFilesOf(year).SelectMany(path => Load(path).Weeks))
             {
                 if (DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                 {
@@ -673,6 +709,171 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
 
         return weeks;
     }
+
+    /// <summary>
+    /// The files some weeks are written to, loaded, and each week's record in them.
+    /// A week still in an old year file is moved into its month file on the way,
+    /// so the year file empties out (and goes) as its weeks are touched.
+    /// </summary>
+    private (Dictionary<string, ShoppingFile> Files, ShoppingWeekRecord[] Records) OpenWeeks(IReadOnlyList<DateOnly> weeks)
+    {
+        var files = new Dictionary<string, ShoppingFile>(StringComparer.OrdinalIgnoreCase);
+
+        ShoppingFile At(string path, int year)
+        {
+            if (!files.TryGetValue(path, out var file))
+            {
+                file = Load(path);
+                file.Year = year;
+                files[path] = file;
+            }
+
+            return file;
+        }
+
+        var records = weeks.Select(week =>
+        {
+            var key = WeekKey(week);
+            var month = At(MonthFileFor(week), week.Year);
+
+            if (!month.Weeks.TryGetValue(key, out var record))
+            {
+                if (File.Exists(YearFileFor(week.Year)) && At(YearFileFor(week.Year), week.Year).Weeks.Remove(key, out var old))
+                {
+                    record = old;
+                }
+
+                record ??= new ShoppingWeekRecord();
+                month.Weeks[key] = record;
+            }
+
+            return record;
+        }).ToArray();
+
+        return (files, records);
+    }
+
+    /// <summary>Drops a week left with nothing in it, rather than keeping a bare key.</summary>
+    private void DropIfEmpty(Dictionary<string, ShoppingFile> files, DateOnly week, ShoppingWeekRecord record)
+    {
+        if (record.Items.Count == 0 && !HasDates(record))
+        {
+            files[MonthFileFor(week)].Weeks.Remove(WeekKey(week));
+        }
+    }
+
+    /// <summary>Writes each file whole and swaps it in; a file left with no weeks is deleted.</summary>
+    private static async Task SaveWeeksAsync(Dictionary<string, ShoppingFile> files, CancellationToken cancellationToken)
+    {
+        foreach (var (path, file) in files)
+        {
+            if (file.Weeks.Count == 0)
+            {
+                File.Delete(path);
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            await File.WriteAllTextAsync(temp, Serializer.Serialize(file), cancellationToken);
+            File.Move(temp, path, overwrite: true);
+        }
+    }
+
+    /// <summary>
+    /// Splits each old year file into month files, once, at startup. A year file
+    /// that does not parse, or has a week its month file already holds, is left
+    /// alone and reported.
+    /// </summary>
+    public async Task<Menu.LayoutSplit> SplitYearFilesAsync(CancellationToken cancellationToken)
+    {
+        var split = new List<string>();
+        var skipped = new List<string>();
+
+        await Gate.WaitAsync(cancellationToken);
+
+        try
+        {
+            var yearFiles = Directory.Exists(paths.ShoppingRoot)
+                ? Directory.EnumerateFiles(paths.ShoppingRoot, "*.yaml")
+                    .Where(path => Path.GetFileNameWithoutExtension(path) is { Length: 4 } name && name.All(char.IsAsciiDigit))
+                    .ToList()
+                : [];
+
+            foreach (var path in yearFiles)
+            {
+                var name = Path.GetFileName(path);
+                ShoppingFile year;
+
+                try
+                {
+                    // Not Load: that reads a broken file as empty, and splitting
+                    // "empty" would delete what is in it.
+                    year = Deserializer.Deserialize<ShoppingFile>(await File.ReadAllTextAsync(path, cancellationToken)) ?? new ShoppingFile();
+                }
+                catch (YamlDotNet.Core.YamlException ex)
+                {
+                    skipped.Add($"shopping/{name}: {ex.Message}");
+                    continue;
+                }
+
+                var weeks = new List<DateOnly>();
+                string? problem = null;
+
+                foreach (var key in year.Weeks.Keys)
+                {
+                    if (!DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var week))
+                    {
+                        problem = $"'{key}' is not a date";
+                        break;
+                    }
+
+                    weeks.Add(week);
+                }
+
+                var files = new Dictionary<string, ShoppingFile>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var week in weeks)
+                {
+                    if (problem is not null)
+                    {
+                        break;
+                    }
+
+                    var monthPath = MonthFileFor(week);
+
+                    if (!files.TryGetValue(monthPath, out var month))
+                    {
+                        month = Load(monthPath);
+                        month.Year = week.Year;
+                        files[monthPath] = month;
+                    }
+
+                    if (!month.Weeks.TryAdd(WeekKey(week), year.Weeks[WeekKey(week)]))
+                    {
+                        problem = $"{WeekKey(week)} is also in {Path.GetFileName(monthPath)}";
+                    }
+                }
+
+                if (problem is not null)
+                {
+                    skipped.Add($"shopping/{name}: {problem}");
+                    continue;
+                }
+
+                await SaveWeeksAsync(files, cancellationToken);
+                File.Delete(path);
+                split.Add($"shopping/{name}");
+            }
+        }
+        finally
+        {
+            Gate.Release();
+        }
+
+        return new Menu.LayoutSplit(split, skipped);
+    }
+
 
     private static ShoppingFile Load(string path)
     {
@@ -698,11 +899,10 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
         Func<ShoppingWeekRecord, ShoppingRefusal> mutate,
         CancellationToken cancellationToken) =>
         MutateWeeksAsync(anyDayOfWeek, null, (record, _) => mutate(record), cancellationToken);
-
     /// <summary>
     /// Changes one week, or two together (an item moving between them), as one
-    /// write under the gate. Two weeks can sit in two year files, at New Year;
-    /// each touched file is written whole and swapped in.
+    /// write under the gate. Two weeks can sit in two month files; each touched
+    /// file is written whole and swapped in.
     /// </summary>
     private async Task<ShoppingRefusal> MutateWeeksAsync(
         DateOnly first,
@@ -716,29 +916,7 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
 
         try
         {
-            var files = weeks
-                .Select(w => w.Year)
-                .Distinct()
-                .ToDictionary(year => year, year =>
-                {
-                    var file = Load(FileFor(year));
-                    file.Year = year;
-                    return file;
-                });
-
-            var records = weeks.Select(week =>
-            {
-                var file = files[week.Year];
-                var key = Key(week);
-
-                if (!file.Weeks.TryGetValue(key, out var record))
-                {
-                    record = new ShoppingWeekRecord();
-                    file.Weeks[key] = record;
-                }
-
-                return record;
-            }).ToArray();
+            var (files, records) = OpenWeeks(weeks);
 
             var refusal = mutate(records[0], records.Length > 1 ? records[1] : records[0]);
 
@@ -747,24 +925,12 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
                 return refusal;
             }
 
-            // An emptied week is removed rather than left as a bare key.
             for (var i = 0; i < weeks.Length; i++)
             {
-                if (records[i].Items.Count == 0 && !HasDates(records[i]))
-                {
-                    files[weeks[i].Year].Weeks.Remove(Key(weeks[i]));
-                }
+                DropIfEmpty(files, weeks[i], records[i]);
             }
 
-            Directory.CreateDirectory(paths.ShoppingRoot);
-
-            foreach (var (year, file) in files)
-            {
-                var path = FileFor(year);
-                var temp = path + ".tmp";
-                await File.WriteAllTextAsync(temp, Serializer.Serialize(file), cancellationToken);
-                File.Move(temp, path, overwrite: true);
-            }
+            await SaveWeeksAsync(files, cancellationToken);
 
             return ShoppingRefusal.None;
         }
@@ -772,7 +938,5 @@ public sealed partial class ShoppingStore(KitchenPaths paths, AppConfigLoader co
         {
             Gate.Release();
         }
-
-        static string Key(DateOnly week) => week.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 }

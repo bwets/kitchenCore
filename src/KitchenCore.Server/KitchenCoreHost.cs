@@ -49,6 +49,8 @@ public static class KitchenCoreHost
 
         var app = builder.Build();
 
+        SplitYearFiles(app);
+
         if (app.Environment.IsDevelopment())
         {
             app.UseWebAssemblyDebugging();
@@ -92,5 +94,31 @@ public static class KitchenCoreHost
         });
 
         return app;
+    }
+
+    /// <summary>
+    /// Menu and shopping are one file per month. Data from before that is one file
+    /// per year; split it on the way up, so the layout is uniform, and let git sync
+    /// commit the result like any other edit.
+    /// </summary>
+    private static void SplitYearFiles(WebApplication app)
+    {
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("KitchenCore.Layout");
+        var menu = app.Services.GetRequiredService<Core.Menu.MenuStore>();
+        var shopping = app.Services.GetRequiredService<Core.Shopping.ShoppingStore>();
+
+        var result = menu.SplitYearFilesAsync(CancellationToken.None).GetAwaiter().GetResult() +
+                     shopping.SplitYearFilesAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+        foreach (var reason in result.Skipped)
+        {
+            logger.LogWarning("Not split into months, left as it is: {Reason}", reason);
+        }
+
+        if (result.Split.Count > 0)
+        {
+            logger.LogInformation("Split into month files: {Files}.", string.Join(", ", result.Split));
+            app.Services.GetRequiredService<Core.Git.GitSyncService>().Notify("KitchenCore");
+        }
     }
 }

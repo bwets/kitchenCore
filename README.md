@@ -10,8 +10,8 @@ of YAML files you can read, hand-edit, and keep in git.
 
 ## Why it works this way
 
-**The menu is files, not rows.** A year is one `2026.yaml`, split by hand into
-`2026-1.yaml` when it gets unwieldy. You can read it, edit it in any text editor,
+**The menu is files, not rows.** A month is one file, `menu/2026/2026-12.yaml`,
+small enough to read at a glance. You can read it, edit it in any text editor,
 diff it, and restore last March from git history. The app never becomes the only
 thing that can open your data.
 
@@ -103,7 +103,7 @@ Only the SHA-256 of a device token is ever stored.
 ## The data format
 
 ```yaml
-# data/menu/2026.yaml
+# data/menu/2026/2026-09.yaml
 year: 2026
 days:
   2026-09-23:

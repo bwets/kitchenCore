@@ -224,25 +224,13 @@ public sealed partial class ShoppingStore
         }
 
         var week = WeekOf(place.Week!.Value);
-        var weekKey = week.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var file = Load(FileFor(week.Year));
-        file.Year = week.Year;
-
-        if (!file.Weeks.TryGetValue(weekKey, out var record))
-        {
-            record = new ShoppingWeekRecord();
-            file.Weeks[weekKey] = record;
-        }
+        var (files, records) = OpenWeeks([week]);
+        var record = records[0];
 
         return new OpenList(record.Items, async cancellationToken =>
         {
-            if (record.Items.Count == 0 && !HasDates(record))
-            {
-                file.Weeks.Remove(weekKey);
-            }
-
-            Directory.CreateDirectory(paths.ShoppingRoot);
-            await WriteAsync(FileFor(week.Year), Serializer.Serialize(file), cancellationToken);
+            DropIfEmpty(files, week, record);
+            await SaveWeeksAsync(files, cancellationToken);
         });
     }
 
