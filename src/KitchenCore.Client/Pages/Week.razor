@@ -101,6 +101,8 @@
               OnClosed="@(() => Panel = RequestPanelMode.Closed)" />
 
 @code {
+    protected override string? EditView => "menu/multi-week";
+
     private DateOnly _start;
     private bool _scrollPending;
 

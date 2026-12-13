@@ -106,6 +106,8 @@
               OnClosed="@(() => Panel = RequestPanelMode.Closed)" />
 
 @code {
+    protected override string? ReadView => "menu/week";
+
     private DateOnly _start;
     private int _weeks = 4;
 

@@ -22,6 +22,11 @@
     <span class="week-bar__range">@_start.ToString("MMMM yyyy")</span>
     <span class="week-bar__spacer"></span>
 
+    @if (Editable && Trips.Count > 0)
+    {
+        <SessionPicker Trips="@Trips" Selected="@Session" OnSelected="OnSessionChanged" />
+    }
+
     @if (ShowAllSlots || SlotVisibility.HasHidden(AllSlots, Range?.Days ?? [], ShowAllSlots))
     {
         <button type="button" class="week-bar__button @(ShowAllSlots ? "is-on" : null)"
@@ -106,7 +111,7 @@
                                 var cell = day.Cells.FirstOrDefault(c =>
                                     string.Equals(c.Slot, slot.Key, StringComparison.OrdinalIgnoreCase));
 
-                                <div class="list-grid__cell @SlotTone.CssClass(slot.Key)"
+                                <div class="list-grid__cell @SlotTone.CssClass(slot.Key) @SessionHighlight.ClassFor(Editable, Session, day.Date, slot, cell)"
                                      data-drop-date="@day.Date.ToString("yyyy-MM-dd")"
                                      data-drop-slot="@slot.Key">
 
@@ -128,14 +133,27 @@
                                             var index = i;
                                             var entry = cell.Entries[index];
 
-                                            <button type="button" class="list-grid__entry"
-                                                    title="@entry.Title"
+                                            <button type="button" class="list-grid__entry @(entry.EatingOut ? "is-eating-out" : null)"
+                                                    title="@Tooltip(entry)"
                                                     data-drag-date="@(Editable ? day.Date.ToString("yyyy-MM-dd") : null)"
                                                     data-drag-slot="@(Editable ? slot.Key : null)"
                                                     data-drag-index="@(Editable ? index : null)"
                                                     data-drag-title="@(Editable ? entry.Title : null)"
                                                     @onclick="() => OnEdit(new MenuEntryRef(day.Date, slot.Key, index, entry))">
-                                                @(string.IsNullOrWhiteSpace(entry.Title) ? L["Entry_Untitled"].Value : entry.Title)
+                                                <span class="list-grid__title @(string.IsNullOrWhiteSpace(entry.Title) ? "is-untitled" : null)">@DisplayTitle(entry)</span>
+                                                @if (entry.Eaters.Count > 0)
+                                                {
+                                                    <span class="list-grid__eaters" aria-label="@L["Eaters_Label"]">
+                                                        @foreach (var key in entry.Eaters)
+                                                        {
+                                                            <span class="eater is-on">@key</span>
+                                                        }
+                                                    </span>
+                                                }
+                                                @if (entry.InCart)
+                                                {
+                                                    <span class="list-grid__flag" title="@L["InCart_Label"]"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg></span>
+                                                }
                                             </button>
                                         }
 
@@ -170,6 +188,16 @@
               OnClosed="@(() => Panel = RequestPanelMode.Closed)" />
 
 @code {
+    private string DisplayTitle(MenuEntry entry) =>
+        !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title
+        : entry.EatingOut ? L["EatingOut_Label"].Value
+        : L["Entry_Untitled"].Value;
+
+    /// <summary>The title, then who is eating by name: the row only has room for initials.</summary>
+    private string Tooltip(MenuEntry entry) => entry.Eaters.Count == 0
+        ? DisplayTitle(entry)
+        : $"{DisplayTitle(entry)} · {string.Join(", ", entry.Eaters.Select(key => People.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Display ?? key))}";
+
     private DateOnly _start;
     private bool _scrollPending;
     private readonly HashSet<DateOnly> _collapsed = [];

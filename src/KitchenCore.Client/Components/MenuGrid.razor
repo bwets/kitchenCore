@@ -377,21 +377,7 @@
     /// days have none, and that is not something left to do.
     /// </summary>
     private string? SessionClass(MenuDay day, SlotDefinition slot)
-    {
-        // Planning aid only: reading mode shows the menu, not what is left to do.
-        if (!Editable || Session is not { } session || !session.Covers(day.Date))
-        {
-            return null;
-        }
-
-        var cell = CellFor(day, slot.Key);
-
-        var undefined = cell is null || cell.IsEmpty
-            ? !SlotVisibility.IsOptional(slot)
-            : cell.Entries.Any(e => !MenuCompleteness.IsDone(e));
-
-        return undefined ? "is-in-session is-undefined" : "is-in-session";
-    }
+        => SessionHighlight.ClassFor(Editable, Session, day.Date, slot, CellFor(day, slot.Key));
 
     private Task Patch(DateOnly date, string slot, int index, MenuEntry entry) =>
         OnPatch.InvokeAsync((new MenuEntryRef(date, slot, index, entry), entry));

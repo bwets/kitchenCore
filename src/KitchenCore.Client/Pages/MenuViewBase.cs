@@ -28,6 +28,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     [Inject] protected EditMode Mode { get; set; } = default!;
     [Inject] protected IShoppingSchedule Shopping { get; set; } = default!;
     [Inject] protected IJSRuntime JS { get; set; } = default!;
+    [Inject] protected NavigationManager Navigation { get; set; } = default!;
     [Inject] protected IStringLocalizer<Strings> L { get; set; } = default!;
 
     protected MenuRangeResponse? Range { get; set; }
@@ -199,7 +200,20 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         {
             Panel = RequestPanelMode.Closed;
         }
+
+        // Reading is one week; planning is several. Edit mode lives in EditMode,
+        // shared across the views, so it survives the switch.
+        if ((Mode.On ? EditView : ReadView) is { } route)
+        {
+            Navigation.NavigateTo(route);
+        }
     }
+
+    /// <summary>Where turning edit mode on takes this view, if somewhere else.</summary>
+    protected virtual string? EditView => null;
+
+    /// <summary>Where turning edit mode off takes this view, if somewhere else.</summary>
+    protected virtual string? ReadView => null;
 
     /// <summary>
     /// Starting to edit fills in the usual people on what is on screen -- meals
