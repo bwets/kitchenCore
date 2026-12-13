@@ -378,7 +378,8 @@
     /// </summary>
     private string? SessionClass(MenuDay day, SlotDefinition slot)
     {
-        if (Session is not { } session || !session.Covers(day.Date))
+        // Planning aid only: reading mode shows the menu, not what is left to do.
+        if (!Editable || Session is not { } session || !session.Covers(day.Date))
         {
             return null;
         }
