@@ -227,4 +227,6 @@
   <data name="Shopping_CoversTo" xml:space="preserve"><value>Meals until</value></data>
   <data name="Eaters_Suggested" xml:space="preserve"><value>usual, tap to confirm</value></data>
   <data name="Entry_Untitled" xml:space="preserve"><value>To decide</value></data>
+  <data name="EatingOut_Label" xml:space="preserve"><value>Eating out</value></data>
+  <data name="EatingOut_Hint" xml:space="preserve"><value>Eaten out: nothing to cook or buy.</value></data>
 </root>

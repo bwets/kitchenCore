@@ -172,8 +172,11 @@ public static class DropResolver
         Steps = steps,
     };
 
-    /// <summary>Who is eating is set, what is not: a slot waiting for a dish.</summary>
-    public static bool IsUntitled(MenuEntry entry) => string.IsNullOrWhiteSpace(entry.Title);
+    /// <summary>
+    /// Who is eating is set, what is not: a slot waiting for a dish. A meal
+    /// eaten out is not waiting for anything, named or not.
+    /// </summary>
+    public static bool IsUntitled(MenuEntry entry) => string.IsNullOrWhiteSpace(entry.Title) && !entry.EatingOut;
 
     /// <summary>
     /// Pushes the entry at (date, slot) to the next day, and keeps pushing while

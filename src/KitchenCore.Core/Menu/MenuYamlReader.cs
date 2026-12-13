@@ -235,11 +235,16 @@ public static class MenuYamlReader
             Status = status,
             RequestedBy = Text(map.Get("requestedBy")) ?? Text(map.Get("by")),
             Eaters = Eaters(map.Get("who")),
-            InCart = map.Get("inCart") is YamlTree.Scalar { Value: var cart } &&
-                     (string.Equals(cart, "true", StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(cart, "yes", StringComparison.OrdinalIgnoreCase)),
+            InCart = Flag(map.Get("inCart")),
+            EatingOut = Flag(map.Get("eatingOut")),
         };
     }
+
+    /// <summary>true / yes, as a person might write either.</summary>
+    private static bool Flag(YamlTree? node) =>
+        node is YamlTree.Scalar { Value: var value } &&
+        (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// <c>who: [G, A]</c> as the writer puts it, or what a person would type by

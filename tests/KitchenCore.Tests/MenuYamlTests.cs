@@ -227,6 +227,24 @@ public class MenuYamlTests
     }
 
     [Fact]
+    public void Eating_out_round_trips_and_needs_no_dish_or_cart()
+    {
+        var yaml = Writer().Write(2026, [new MenuDayRecord(new DateOnly(2026, 5, 1),
+            [new SlotEntry("dinner", new MenuEntry { Title = string.Empty, Eaters = ["A"], EatingOut = true })])]);
+
+        Assert.Contains("eatingOut: true", yaml);
+        var entry = Assert.Single(MenuYamlReader.Read("2026.yaml", yaml).Days).Slots.Single().Entry;
+        Assert.True(entry.EatingOut);
+
+        // Nothing to buy and nothing to name: only who is out matters.
+        Assert.True(MenuCompleteness.IsDone(entry));
+        Assert.False(MenuCompleteness.IsDone(entry with { Eaters = [] }));
+
+        // And it is not a placeholder a dropped dish would fill without asking.
+        Assert.False(DropResolver.IsUntitled(entry));
+    }
+
+    [Fact]
     public void A_question_mark_or_nobody_eating_is_not_yet_defined()
     {
         Assert.False(MenuCompleteness.IsDefined(new MenuEntry { Title = "?", Eaters = ["G"] }));

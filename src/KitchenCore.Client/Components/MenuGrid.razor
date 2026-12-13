@@ -141,7 +141,7 @@
                     @* data-drag-* is the whole contract with js/drag.js:
                        it finds the handle, tracks the gesture and reports
                        the drop. No pointer events cross into Blazor. *@
-                    <div class="menu-item @(entry.InCart ? "is-in-cart" : null)">
+                    <div class="menu-item @(entry.InCart ? "is-in-cart" : null) @(entry.EatingOut ? "is-eating-out" : null)">
                     <button type="button"
                             class="menu-entry @(entry.Status == EntryStatus.Requested ? "is-requested" : null)"
                             title="@Tooltip(entry)"
@@ -152,7 +152,7 @@
                             @onclick="() => OnEdit.InvokeAsync(new MenuEntryRef(day.Date, slot.Key, index, entry))"
                             @oncontextmenu="() => OnMoveMenu.InvokeAsync(new MenuEntryRef(day.Date, slot.Key, index, entry))"
                             @oncontextmenu:preventDefault="Editable">
-                        <span class="menu-entry__title @(string.IsNullOrWhiteSpace(entry.Title) ? "is-untitled" : null)">@(string.IsNullOrWhiteSpace(entry.Title) ? L["Entry_Untitled"].Value : entry.Title)</span>
+                        <span class="menu-entry__title @(string.IsNullOrWhiteSpace(entry.Title) ? "is-untitled" : null)">@DisplayTitle(entry)</span>
 
                         @if (!string.IsNullOrWhiteSpace(entry.Notes) || entry.Links.Count > 0)
                         {
@@ -201,13 +201,25 @@
                                     </button>
                                 }
                             </span>
-                            <label class="in-cart" title="@L["InCart_Hint"]">
+                            @* Eaten out: nothing to buy, so no cart box. *@
+                            @if (!entry.EatingOut)
+                            {
+                                <label class="in-cart" title="@L["InCart_Hint"]">
+                                    <input type="checkbox"
+                                           checked="@entry.InCart"
+                                           disabled="@Busy"
+                                           @onchange="() => Patch(day.Date, slot.Key, index, entry with { InCart = !entry.InCart })" />
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg>
+                                    <span class="visually-hidden">@L["InCart_Label"]</span>
+                                </label>
+                            }
+                            <label class="eating-out" title="@L["EatingOut_Hint"]">
                                 <input type="checkbox"
-                                       checked="@entry.InCart"
+                                       checked="@entry.EatingOut"
                                        disabled="@Busy"
-                                       @onchange="() => Patch(day.Date, slot.Key, index, entry with { InCart = !entry.InCart })" />
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg>
-                                <span class="visually-hidden">@L["InCart_Label"]</span>
+                                       @onchange="() => Patch(day.Date, slot.Key, index, entry with { EatingOut = !entry.EatingOut })" />
+                                @EatingOutIcon
+                                <span class="visually-hidden">@L["EatingOut_Label"]</span>
                             </label>
                         </div>
                     }
@@ -410,6 +422,18 @@
 
         return Patch(date, slot, index, entry with { Eaters = ordered });
     }
+
+    /// <summary>The dish; or, before one is chosen, "Eating out" or "To decide".</summary>
+    private string DisplayTitle(MenuEntry entry) =>
+        !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title
+        : entry.EatingOut ? L["EatingOut_Label"].Value
+        : L["Entry_Untitled"].Value;
+
+    /// <summary>A fork and knife: the meal is somewhere else.</summary>
+    private static readonly RenderFragment EatingOutIcon = __builder =>
+    {
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1-3 3.5-3 7h3v11" /></svg>
+    };
 
     private string PersonName(string key) =>
         People.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Display ?? key;

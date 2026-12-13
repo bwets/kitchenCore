@@ -521,6 +521,24 @@ body.is-dragging {
   font-weight: 450;
 }
 
+// Eaten out: a different ground, so the days nobody cooks stand out at a glance.
+.menu-item.is-eating-out {
+  border-radius: $radius-md;
+  background: color-mix(in srgb, var(--tertiary) 16%, transparent);
+
+  .menu-entry:hover { background: color-mix(in srgb, var(--tertiary) 10%, transparent); }
+}
+
+.eating-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+
+  input { margin: 0; accent-color: var(--tertiary); }
+}
+
 // A meal whose shopping is done reads as settled.
 .menu-item.is-in-cart .menu-entry__title { opacity: 0.85; }
 

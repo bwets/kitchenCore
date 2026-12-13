@@ -14,7 +14,12 @@ public static class MenuCompleteness
     /// Nothing left to do for the shopping: decided, and its ingredients ticked
     /// as in the cart. Until then the meal stays outlined in its session.
     /// </summary>
-    public static bool IsDone(MenuEntry entry) => IsDefined(entry) && entry.InCart;
+    /// <remarks>
+    /// A meal eaten out has nothing to buy and need not be named: only who is
+    /// eating still matters, since that is who is not at the table.
+    /// </remarks>
+    public static bool IsDone(MenuEntry entry) =>
+        entry.EatingOut ? entry.Eaters.Count > 0 : IsDefined(entry) && entry.InCart;
 
     public static bool IsPlaceholder(string? title) =>
         string.IsNullOrWhiteSpace(title) || title.Trim().Trim('?').Length == 0;

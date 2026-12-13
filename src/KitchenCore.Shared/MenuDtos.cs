@@ -27,6 +27,9 @@ public sealed record MenuEntry
 
     /// <summary>Its ingredients are in the shopping cart. Ticked in edit mode, stored as <c>inCart: true</c>.</summary>
     public bool InCart { get; init; }
+
+    /// <summary>Eaten out -- restaurant, friends, school -- so nothing to cook or buy. Stored as <c>eatingOut: true</c>.</summary>
+    public bool EatingOut { get; init; }
 }
 
 /// <summary>

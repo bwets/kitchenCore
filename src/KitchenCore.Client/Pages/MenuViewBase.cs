@@ -296,7 +296,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
             // An untitled meal with nobody left eating is nothing at all: remove
             // it rather than leave an empty entry behind in the file.
             var e = patch.Entry;
-            var nothing = string.IsNullOrWhiteSpace(e.Title) && e.Eaters.Count == 0 && !e.InCart &&
+            var nothing = string.IsNullOrWhiteSpace(e.Title) && e.Eaters.Count == 0 && !e.InCart && !e.EatingOut &&
                           string.IsNullOrWhiteSpace(e.Notes) && e.Links.Count == 0;
 
             var result = nothing
@@ -453,7 +453,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     /// </remarks>
     protected bool IsOccupied(DropTarget target) =>
         CellAt(target.Date, target.Slot) is { IsEmpty: false } cell &&
-        cell.Entries.Any(e => !string.IsNullOrWhiteSpace(e.Title));
+        cell.Entries.Any(e => !string.IsNullOrWhiteSpace(e.Title) || e.EatingOut);
 
     private MenuCell? CellAt(DateOnly date, string slot) =>
         Range?.Days

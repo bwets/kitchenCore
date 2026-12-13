@@ -227,4 +227,6 @@
   <data name="Shopping_CoversTo" xml:space="preserve"><value>Repas jusqu’au</value></data>
   <data name="Eaters_Suggested" xml:space="preserve"><value>habituel, toucher pour confirmer</value></data>
   <data name="Entry_Untitled" xml:space="preserve"><value>À définir</value></data>
+  <data name="EatingOut_Label" xml:space="preserve"><value>Mange dehors</value></data>
+  <data name="EatingOut_Hint" xml:space="preserve"><value>Repas pris dehors : rien à cuisiner ni à acheter.</value></data>
 </root>

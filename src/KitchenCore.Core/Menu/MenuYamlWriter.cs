@@ -148,6 +148,12 @@ public sealed class MenuYamlWriter(IReadOnlyList<SlotDefinition> slots)
             emitter.Emit(new Scalar(null, null, "true", ScalarStyle.Plain, true, false));
         }
 
+        if (entry.EatingOut)
+        {
+            emitter.Emit(Key("eatingOut"));
+            emitter.Emit(new Scalar(null, null, "true", ScalarStyle.Plain, true, false));
+        }
+
         if (entry.Links.Count > 0)
         {
             emitter.Emit(Key("links"));

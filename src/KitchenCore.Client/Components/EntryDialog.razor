@@ -74,6 +74,18 @@
                     </div>
                 }
 
+                @if (CanEdit)
+                {
+                    <label class="field field--check">
+                        <input type="checkbox" checked="@_eatingOut" @onchange="() => _eatingOut = !_eatingOut" />
+                        <span>@L["EatingOut_Label"]</span>
+                    </label>
+                }
+                else if (_eatingOut)
+                {
+                    <p class="badge badge--soft">@L["EatingOut_Label"]</p>
+                }
+
                 @* Every title already used, so repeating a favourite is a couple of
                    keystrokes rather than retyping it. *@
                 <datalist id="known-titles">
@@ -177,6 +189,7 @@
     private string _notes = string.Empty;
     private string _links = string.Empty;
     private HashSet<string> _eaters = new(StringComparer.OrdinalIgnoreCase);
+    private bool _eatingOut;
     private bool _split;
     private string? _error;
     private bool _busy;
@@ -206,13 +219,13 @@
     /// no title yet -- only who is eating -- so the title alone cannot tell.
     /// </summary>
     private bool IsExisting => Target is { Entry: var e } &&
-        (e.Title.Length > 0 || e.Eaters.Count > 0 || e.InCart || !string.IsNullOrEmpty(e.Notes) || e.Links.Count > 0);
+        (e.Title.Length > 0 || e.Eaters.Count > 0 || e.InCart || e.EatingOut || !string.IsNullOrEmpty(e.Notes) || e.Links.Count > 0);
 
     /// <summary>
     /// A title, or at least who is eating: the dish can be decided later, and
     /// who is at the table is what a future menu builder starts from.
     /// </summary>
-    private bool CanSave => !string.IsNullOrWhiteSpace(_title) || _eaters.Count > 0;
+    private bool CanSave => !string.IsNullOrWhiteSpace(_title) || _eaters.Count > 0 || _eatingOut;
 
     /// <summary>
     /// The view is in reading mode, so even an editor gets the entry shown
@@ -247,6 +260,7 @@
             }
 
             _eaters = new(eaters, StringComparer.OrdinalIgnoreCase);
+            _eatingOut = Target?.Entry.EatingOut ?? false;
 
             // Creating and editing always have the notes column, since that is
             // where they get written; reading has it when there is something to
@@ -332,6 +346,7 @@
             Eaters = [.. People.Select(p => p.Key).Where(_eaters.Contains)
                 .Concat(_eaters.Where(k => !People.Any(p => string.Equals(p.Key, k, StringComparison.OrdinalIgnoreCase))))],
             InCart = Target.Entry.InCart,
+            EatingOut = _eatingOut,
         };
 
         var result = await Menu.UpsertAsync(Target.Date, Target.Slot, entry, Target.Index, Version);
