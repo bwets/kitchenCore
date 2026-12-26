@@ -126,7 +126,12 @@ link, quantity, and the shopping list it is bought on, `list:`, the weekly one
 when left out); each list's tab can show its own: the weekly list for the meals
 its trip covers, the other lists for the meals of the next 14 days. Dishes get 1 to 5 stars from anyone, in `data/menu/votes.yaml`, under a
 family member's initial or anonymously: the device that voted is never recorded,
-and votes are committed to git under a neutral name, never a device's.
+and votes are committed to git under a neutral name, never a device's. A vote under
+a name replaces that person's earlier rating of the dish; anonymous votes add up.
+The **Votes** page (`/menu/votes`) lists the lunches served over the last year (and
+older ones already rated), without leftovers, sandwiches or meals out, for one
+family member at a time: their favourites first, then what they have not rated,
+then what they like least, each with how often and when it was last served.
 
 The reader is deliberately more forgiving than the writer: it copes with a
 repeated slot key, a stray date format, or a file somebody made a mess of, and

@@ -1,0 +1,200 @@
+@page "/menu/votes"
+@implements IDisposable
+@inject VoteClient Votes
+@inject DeviceSettings Settings
+@inject SystemStatusService Status
+@inject IStringLocalizer<Strings> L
+
+@*
+    Rate the lunches, one person at a time.
+
+    Not anonymous, unlike the star control on a meal: the voter picks who they
+    are first (remembered on this device, shared with the star control), and
+    every vote goes through the ordinary POST /api/menu/votes under that name, so
+    it replaces the person's previous rating of the dish. Git still commits the
+    votes on their own under a neutral name.
+
+    The order is the person's taste: liked first, unrated next, disliked last
+    (LunchDishOrder). It is worked out on load and when the person changes, never
+    after a tap -- a row jumping away under a child's finger is worse than a
+    stale order -- and a Re-sort button appears once it is stale.
+*@
+
+<PageTitle>@L["Votes_Title"] · @L["AppName"]</PageTitle>
+
+<div class="dish-votes">
+    <header class="dish-votes__head">
+        <h1 class="dish-votes__title">@L["Votes_Title"]</h1>
+        <p class="dish-votes__intro">@L["Votes_Intro"]</p>
+
+        <div class="dish-votes__bar">
+            <div class="dish-votes__who" role="radiogroup" aria-label="@L["Vote_Who"]">
+                @foreach (var person in People)
+                {
+                    var key = person.Key;
+                    <button type="button" role="radio"
+                            class="eater @(_person == key ? "is-on" : null)"
+                            title="@person.Display"
+                            aria-checked="@(_person == key ? "true" : "false")"
+                            @onclick="() => ChooseAsync(key)">
+                        @key
+                    </button>
+                }
+            </div>
+
+            @if (_stale && _person is not null)
+            {
+                <button type="button" class="week-bar__button" @onclick="Resort">@L["Votes_Resort"]</button>
+            }
+        </div>
+    </header>
+
+    @if (_dishes is null)
+    {
+        <p class="dish-votes__note">@(_failed ? L["Votes_LoadFailed"] : L["Loading"])</p>
+    }
+    else if (_person is null)
+    {
+        <p class="dish-votes__note">@L["Votes_PickPerson"]</p>
+    }
+    else if (_order.Count == 0)
+    {
+        <p class="dish-votes__note">@L["Votes_Empty"]</p>
+    }
+    else
+    {
+        <ol class="dish-votes__list">
+            @foreach (var key in _order)
+            {
+                var dish = _dishes[key];
+                var mine = LunchDishOrder.StarsOf(dish, _person) ?? 0;
+
+                <li class="dish-votes__row" @key="key">
+                    <div class="dish-votes__dish">
+                        <span class="dish-votes__name">@dish.Title</span>
+                        <span class="dish-votes__served">@Served(dish)</span>
+                    </div>
+
+                    <div class="dish-vote__stars dish-votes__stars" role="group" aria-label="@L["Vote_Stars"]">
+                        @for (var n = 1; n <= 5; n++)
+                        {
+                            var stars = n;
+                            <button type="button"
+                                    class="dish-vote__star @(stars <= mine ? "is-on" : null)"
+                                    aria-label="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
+                                    disabled="@(_busy == key)"
+                                    @onclick="() => VoteAsync(dish, stars)">
+                                ★
+                            </button>
+                        }
+                    </div>
+
+                    <span class="dish-votes__overall">
+                        @if (dish.Count > 0)
+                        {
+                            <span class="dish-vote__average" title="@string.Format(L["Vote_Summary"], dish.Average.ToString("0.0"), dish.Count)">
+                                <span aria-hidden="true">★</span> @dish.Average.ToString("0.0")
+                            </span>
+                            <span>@string.Format(dish.Count == 1 ? L["Vote_CountOne"] : L["Vote_Count"], dish.Count)</span>
+                        }
+                        else
+                        {
+                            <span>@L["Vote_None"]</span>
+                        }
+                    </span>
+
+                    @if (_failedKey == key)
+                    {
+                        <p class="dish-vote__message dish-votes__error" role="status">@L["Vote_Failed"]</p>
+                    }
+                </li>
+            }
+        </ol>
+    }
+</div>
+
+@code {
+    private Dictionary<string, LunchDish>? _dishes;
+    private List<string> _order = [];
+    private string? _person;
+    private bool _failed;
+    private bool _stale;
+    private string? _busy;
+    private string? _failedKey;
+
+    private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Status.Changed += OnChanged;
+        await Status.GetAsync();
+
+        // The voter the star control remembers, if it is a person: there is no
+        // anonymous choice here.
+        var stored = await Settings.GetAsync(DeviceSettings.VoterKey);
+        _person = People.FirstOrDefault(p => string.Equals(p.Key, stored, StringComparison.OrdinalIgnoreCase))?.Key;
+
+        var dishes = await Votes.LunchDishesAsync();
+        _failed = dishes is null;
+        _dishes = dishes?.ToDictionary(d => d.Key);
+        Resort();
+    }
+
+    private async Task ChooseAsync(string key)
+    {
+        _person = key;
+        _failedKey = null;
+        Resort();
+        await Settings.SetAsync(DeviceSettings.VoterKey, key);
+    }
+
+    private void Resort()
+    {
+        _order = _dishes is null ? [] : [.. LunchDishOrder.For(_dishes.Values, _person).Select(d => d.Key)];
+        _stale = false;
+    }
+
+    private async Task VoteAsync(LunchDish dish, int stars)
+    {
+        if (_person is null || _dishes is null)
+        {
+            return;
+        }
+
+        _busy = dish.Key;
+        _failedKey = null;
+
+        var rating = await Votes.VoteAsync(new NewVote
+        {
+            Title = dish.Title,
+            Stars = stars,
+            By = _person,
+            Slot = LunchSlot,
+        });
+
+        _busy = null;
+
+        if (rating is null)
+        {
+            _failedKey = dish.Key;
+            return;
+        }
+
+        // The row stays where it is; only its numbers change.
+        _dishes[dish.Key] = dish with { Average = rating.Average, Count = rating.Count, ByPerson = rating.ByPerson };
+        _stale = true;
+    }
+
+    /// <summary>The slot the page rates, as the server's LunchDishesView has it.</summary>
+    private const string LunchSlot = "lunch";
+
+    private string Served(LunchDish dish) => dish.LastServed is not { } last
+        ? L["Votes_NotOnFile"]
+        : dish.TimesServed == 1
+            ? string.Format(L["Votes_ServedOnce"], last.ToString("d MMM yyyy"))
+            : string.Format(L["Votes_ServedMany"], dish.TimesServed, last.ToString("d MMM yyyy"));
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Status.Changed -= OnChanged;
+}

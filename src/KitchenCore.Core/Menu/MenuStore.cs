@@ -197,6 +197,12 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
         }
     }
 
+    /// <summary>Every day on file, every year, as read: for views over the whole history.</summary>
+    public IReadOnlyList<MenuDayRecord> AllDays() => [.. MenuShardIndex
+        .LoadAll(paths.MenuRoot)
+        .Files
+        .SelectMany(f => f.Days)];
+
     /// <summary>Every title ever used, for the create dialog's autocomplete.</summary>
     public IReadOnlyList<string> KnownTitles() => [.. MenuShardIndex
         .LoadAll(paths.MenuRoot)

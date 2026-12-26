@@ -243,6 +243,16 @@
   <data name="Vote_Failed" xml:space="preserve"><value>The vote could not be saved.</value></data>
   <data name="Vote_Current" xml:space="preserve"><value>{0}'s current rating: {1} out of 5. Tap a star to change it.</value></data>
   <data name="Vote_Changed" xml:space="preserve"><value>Thanks, rating changed.</value></data>
+  <data name="Nav_Votes" xml:space="preserve"><value>Votes</value></data>
+  <data name="Votes_Title" xml:space="preserve"><value>Lunch votes</value></data>
+  <data name="Votes_Intro" xml:space="preserve"><value>Rate the lunches. A new rating replaces your previous one.</value></data>
+  <data name="Votes_PickPerson" xml:space="preserve"><value>Choose who you are to start rating.</value></data>
+  <data name="Votes_Resort" xml:space="preserve"><value>Re-sort</value></data>
+  <data name="Votes_Empty" xml:space="preserve"><value>No lunch to rate yet.</value></data>
+  <data name="Votes_LoadFailed" xml:space="preserve"><value>The lunches could not be loaded.</value></data>
+  <data name="Votes_ServedOnce" xml:space="preserve"><value>Served once, on {0}</value></data>
+  <data name="Votes_ServedMany" xml:space="preserve"><value>Served {0} times, last on {1}</value></data>
+  <data name="Votes_NotOnFile" xml:space="preserve"><value>No lunch on file</value></data>
   <data name="Articles_Label" xml:space="preserve"><value>Articles to order</value></data>
   <data name="Articles_Title" xml:space="preserve"><value>Product</value></data>
   <data name="Articles_Url" xml:space="preserve"><value>Product link</value></data>

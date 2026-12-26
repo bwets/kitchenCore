@@ -282,6 +282,11 @@ public static class MenuEndpoints
         menu.MapGet("/votes", (VoteStore votes, string? title) => Results.Ok(votes.Ratings(title)))
             .RequireRole(Section.Menu, SectionRole.Viewer);
 
+        // The lunch votes page: every lunch dish worth rating, with its rating.
+        menu.MapGet("/votes/lunch-dishes", (LunchDishesView lunches, TimeProvider time) =>
+                Results.Ok(lunches.List(DateOnly.FromDateTime(time.GetLocalNow().DateTime))))
+            .RequireRole(Section.Menu, SectionRole.Viewer);
+
         menu.MapPost("/votes", async (
             VoteStore votes,
             GitSyncService sync,

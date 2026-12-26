@@ -287,10 +287,23 @@ the SVGs and re-run the script; the outputs are committed.
 /menu/week         the main view
 /menu/multi-week   drag-and-drop across several weeks
 /menu/list         tree/list grouped by month and week
+/menu/votes        rate the lunches, one named person at a time
 /shopping          part 2
 ```
 
 Section first, then view. API routes mirror it: `/api/menu/...`, `/api/shopping/...`.
+
+`/menu/votes` is not a `MenuViewBase` view: it lists the lunch dishes from
+`GET /api/menu/votes/lunch-dishes` (`LunchDishesView`: slot `lunch`, served up to
+today over the last 365 days, plus older lunches with votes and dishes voted from
+a lunch; eating-out meals and `DishTitles.IsPlaceholder` titles -- Restes,
+Tartines, WOLT, "?" -- left out; one row per dish key with timesServed,
+lastServed, average, count, byPerson). Votes there are always named (no Anonyme;
+the person is the star control's remembered voter) and go through the ordinary
+`POST /api/menu/votes`, so they replace. `LunchDishOrder` sorts for the person:
+rated 3 and up first (best first), then unrated (overall average, then most
+served), then rated 1-2. The order is set on load and on a person change, never
+after a tap; a Re-sort button appears instead.
 
 ## Shopping (part 2, already shaping part 1)
 

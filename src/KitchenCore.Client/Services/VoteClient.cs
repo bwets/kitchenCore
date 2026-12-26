@@ -61,6 +61,19 @@ public sealed class VoteClient(HttpClient http)
         }
     }
 
+    /// <summary>The lunch dishes worth rating, for the votes page; null when they could not be loaded.</summary>
+    public async Task<List<LunchDish>?> LunchDishesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<LunchDish>>("api/menu/votes/lunch-dishes", cancellationToken) ?? [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task FetchAsync()
     {
         try

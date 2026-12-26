@@ -1,0 +1,111 @@
+@use "tokens" as *;
+
+// The lunch votes page (/menu/votes): phone first, one dish per row, the
+// stars big enough for a child's thumb. The star buttons themselves are the
+// meal dialog's (.dish-vote__star), so both read the same.
+.dish-votes {
+  display: grid;
+  gap: $space-4;
+  max-width: 44rem;
+  margin: 0 auto;
+
+  &__head {
+    display: grid;
+    gap: $space-2;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  &__intro,
+  &__note {
+    margin: 0;
+    color: var(--on-surface-variant);
+  }
+
+  // Who is voting on the left, Re-sort on the right when the order is stale.
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+  }
+
+  &__who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+
+    .eater {
+      min-width: 2.75rem;
+      height: 2.75rem;
+      font-size: 1rem;
+    }
+  }
+
+  &__list {
+    display: grid;
+    gap: $space-2;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // Phone: title over stars, the average beside them. Wider: one line.
+  &__row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "dish dish"
+      "stars overall";
+    align-items: center;
+    gap: $space-1 $space-3;
+    padding: $space-3;
+    border: 1px solid var(--outline-variant);
+    border-radius: $radius-md;
+    background: var(--surface-container-high);
+
+    @media (min-width: $bp-tablet) {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas: "dish stars overall";
+    }
+  }
+
+  &__dish {
+    grid-area: dish;
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  &__served {
+    color: var(--on-surface-variant);
+    font-size: 0.8rem;
+  }
+
+  &__stars { grid-area: stars; }
+
+  &__overall {
+    grid-area: overall;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: end;
+    gap: 0 $space-2;
+    color: var(--on-surface-variant);
+    font-size: 0.85rem;
+  }
+
+  &__error {
+    grid-column: 1 / -1;
+    color: var(--error);
+  }
+}

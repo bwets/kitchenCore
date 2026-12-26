@@ -50,6 +50,7 @@ public static class AppModules
             new ModuleView("menu/week", "Nav_Week", "M4 6h16v13H4zM4 10h16M9.3 10v9M14.6 10v9"),
             new ModuleView("menu/multi-week", "Nav_MultiWeek", "M4 4h16v7H4zM4 13h16v7H4zM9.3 4v16M14.6 4v16"),
             new ModuleView("menu/list", "Nav_List", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"),
+            new ModuleView("menu/votes", "Nav_Votes", "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"),
         ],
         Icon: "M4 5h16v15H4zM4 10h16M9 3v4M15 3v4");
 

@@ -36,6 +36,7 @@ public static class KitchenCoreServiceCollectionExtensions
         services.AddSingleton<RequestStore>();
         services.AddSingleton<MenuStore>();
         services.AddSingleton<VoteStore>();
+        services.AddSingleton<LunchDishesView>();
         services.AddSingleton<Shopping.ShoppingStore>();
         services.AddSingleton<Shopping.ShoppingPhotos>();
         services.AddSingleton<Shopping.ShoppingMenuArticlesView>();
