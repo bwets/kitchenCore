@@ -244,7 +244,7 @@ public static class MenuYamlReader
     /// <summary>
     /// <c>articles:</c> as the writer puts it -- a mapping per article -- or what a
     /// person would type: a bare product name, a mapping without its url or
-    /// quantity. An article with no title is not an article and is dropped.
+    /// quantity or list. An article with no title is not an article and is dropped.
     /// </summary>
     private static List<MenuArticle> Articles(YamlTree? node)
     {
@@ -269,6 +269,11 @@ public static class MenuYamlReader
                         Title = title.Trim(),
                         Url = Text(article.Get("url"))?.Trim(),
                         Quantity = Text(article.Get("quantity"))?.Trim(),
+
+                        // Kept as written, known or not: config decides what it
+                        // means (an unknown key falls back to the weekly list and
+                        // is reported by MenuStore), and a write must not lose it.
+                        List = Text(article.Get("list"))?.Trim() is { Length: > 0 } list ? list : null,
                     });
                     break;
             }

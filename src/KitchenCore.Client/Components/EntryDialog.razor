@@ -139,6 +139,14 @@
                                         {
                                             <span class="article-list__quantity" title="@L["Articles_Quantity"]">× @article.Quantity</span>
                                         }
+                                        @if (ShowLists && MenuArticleLists.Resolve(ShoppingLists, article.List) is { } list)
+                                        {
+                                            @* Which shopping list it is bought on: the shop's mark says it. *@
+                                            <span class="article-list__list" title="@list.Label(CurrentCulture)">
+                                                <ShopIcon List="@list" Class="shop-icon--small" Size="11" />
+                                                <span class="visually-hidden">@list.Label(CurrentCulture)</span>
+                                            </span>
+                                        }
                                     </li>
                                 }
                             </ul>
@@ -184,17 +192,28 @@
                                         <button type="button" class="article-edit__remove"
                                                 aria-label="@L["Articles_Remove"]" title="@L["Articles_Remove"]"
                                                 @onclick="() => _articles.Remove(row)">×</button>
-                                        <input class="field__input article-edit__url"
+                                        <input class="field__input article-edit__url @(ShowLists ? "article-edit__url--beside" : null)"
                                                type="url"
                                                aria-label="@L["Articles_Url"]"
                                                placeholder="https://..."
                                                value="@row.Url"
                                                @oninput="e => row.Url = e.Value?.ToString() ?? string.Empty" />
+                                        @if (ShowLists)
+                                        {
+                                            <select class="field__input article-edit__list"
+                                                    aria-label="@L["Articles_List"]" title="@L["Articles_List"]"
+                                                    @onchange="e => row.List = e.Value?.ToString() ?? string.Empty">
+                                                @foreach (var list in ShoppingLists)
+                                                {
+                                                    <option value="@list.Key" selected="@(list.Key == row.List)">@list.Label(CurrentCulture)</option>
+                                                }
+                                            </select>
+                                        }
                                     </li>
                                 }
                             </ul>
                         }
-                        <button type="button" class="button article-edit__add" @onclick="() => _articles.Add(new ArticleRow())">
+                        <button type="button" class="button article-edit__add" @onclick="() => _articles.Add(new ArticleRow { List = WeeklyListKey })">
                             @L["Articles_Add"]
                         </button>
                     </div>
@@ -266,6 +285,9 @@
         public string Title { get; set; } = string.Empty;
         public string Url { get; set; } = string.Empty;
         public string Quantity { get; set; } = string.Empty;
+
+        /// <summary>The list's key as the dropdown holds it: never empty while lists are known.</summary>
+        public string List { get; set; } = string.Empty;
     }
     private bool _eatingOut;
     private bool _split;
@@ -354,7 +376,16 @@
             _links = Target is null ? string.Empty : string.Join('\n', Target.Entry.Links);
             _articles = Target is null
                 ? []
-                : [.. Target.Entry.Articles.Select(a => new ArticleRow { Title = a.Title, Url = a.Url ?? string.Empty, Quantity = a.Quantity ?? string.Empty })];
+                : [.. Target.Entry.Articles.Select(a => new ArticleRow
+                {
+                    Title = a.Title,
+                    Url = a.Url ?? string.Empty,
+                    Quantity = a.Quantity ?? string.Empty,
+
+                    // What it resolves to, as the shopping page shows it: an unknown
+                    // key reads as the weekly list, and saving says so in the file.
+                    List = MenuArticleLists.Resolve(ShoppingLists, a.List)?.Key ?? a.List ?? string.Empty,
+                })];
         }
 
         if (Target is not null && _knownTitles.Count == 0)
@@ -444,6 +475,9 @@
                     Title = a.Title.Trim(),
                     Url = string.IsNullOrWhiteSpace(a.Url) ? null : a.Url.Trim(),
                     Quantity = string.IsNullOrWhiteSpace(a.Quantity) ? null : a.Quantity.Trim(),
+
+                    // The weekly list is the default, so it is not written down.
+                    List = string.IsNullOrWhiteSpace(a.List) || a.List == WeeklyListKey ? null : a.List,
                 })],
         };
 
@@ -496,6 +530,17 @@
     private Task Cancel() => OnCancelled.InvokeAsync();
 
     private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    /// <summary>The shopping lists an article can go on, from config.</summary>
+    private IReadOnlyList<ShoppingListDefinition> ShoppingLists => Status.Current?.ShoppingLists ?? [];
+
+    /// <summary>Worth asking or showing only when there is a choice.</summary>
+    private bool ShowLists => ShoppingLists.Count > 1;
+
+    private string WeeklyListKey => ShoppingLists.FirstOrDefault(l => l.Weekly)?.Key ?? string.Empty;
+
+    private static string CurrentCulture =>
+        System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
 
     private void ToggleEater(string key)
     {

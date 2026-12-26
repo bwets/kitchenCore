@@ -28,18 +28,32 @@ days:
         - title: Pavés de saumon d'Ecosse x2 250g
           url: https://auchan.lu/saumon-truite/17068-...html
           quantity: "1"          # free text, always written quoted
-        - Citron                 # a bare line is a title alone (url/quantity optional)
+        - title: Riesling 75 cl
+          list: delhaize         # a shopping.lists key; absent = the weekly list
+        - Citron                 # a bare line is a title alone (url/quantity/list optional)
     dinner:
       title: Tartiflette
 ```
 
 Articles belong to the dish: they move and copy with it, survive every other
 operation (shift, default eaters, month split), and are set through the ordinary
-`PUT /api/menu/entry` (the entry body carries `articles`). The weekly shopping
-list shows them per meal for the meals its trip covers (`CoversFrom..CoversTo`),
-read through `GET /api/shopping/sessions/{week}/menu-articles`; the group's tick
-is the meal's own `inCart`, set through `.../menu-articles/in-cart`. Nothing is
-copied onto the list.
+`PUT /api/menu/entry` (the entry body carries `articles`, each with an optional
+`list`). An article's `list` is the shopping list it is bought on: a key of config
+`shopping.lists`, matched without case and stored as config spells it; absent, null
+or the weekly list's key all mean the weekly list, and are stored as nothing. PUT
+refuses (400) a key config does not have. A hand-edited unknown key is read, kept
+in the file as written, treated as the weekly list, and reported as a DataIssue
+by `MenuStore.LoadRange` (`MenuArticleLists` holds the rule, shared with the client).
+
+Each list tab shows, behind its "Menu articles" pill (on or off per device), the
+meals with articles **for that list**, each with only those articles: the weekly
+list for the meals its trip covers (`CoversFrom..CoversTo`), through
+`GET /api/shopping/sessions/{week}/menu-articles`; an ad hoc list, which has no
+dates, for the meals from today over `ShoppingListMenuArticles.WindowDays` (14)
+days, through `GET /api/shopping/lists/{list}/menu-articles`. Both answer with
+each article's `list` resolved. A meal whose articles span two lists shows on
+both tabs. The group's tick is the meal's own `inCart`, set through
+`.../menu-articles/in-cart` under either route. Nothing is copied onto the list.
 
 A slot holding more than one entry is written as a sequence and flagged in the
 UI. The reader also tolerates a literally repeated key, which is what a person

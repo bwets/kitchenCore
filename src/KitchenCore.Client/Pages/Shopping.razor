@@ -202,17 +202,14 @@
                 </h2>
 
                 <span class="shopping__head-actions">
-                    @if (IsWeekly)
-                    {
-                        @* The products the menu planner picked for this trip's meals,
-                           shown with the list. Remembered on this device. *@
-                        <button type="button" class="shopping__filter @(_showMenuArticles ? "is-on" : null)"
-                                aria-pressed="@(_showMenuArticles ? "true" : "false")"
-                                title="@L["Shopping_MenuArticlesHint"]"
-                                @onclick="ToggleMenuArticlesAsync">
-                            @L["Shopping_MenuArticles"]
-                        </button>
-                    }
+                    @* The products the menu planner picked for the meals this list
+                       buys for, shown with it. Remembered on this device, for every tab. *@
+                    <button type="button" class="shopping__filter @(_showMenuArticles ? "is-on" : null)"
+                            aria-pressed="@(_showMenuArticles ? "true" : "false")"
+                            title="@(IsWeekly ? L["Shopping_MenuArticlesHint"] : string.Format(L["Shopping_MenuArticlesListHint"], ShoppingMenuWindowDays))"
+                            @onclick="ToggleMenuArticlesAsync">
+                        @L["Shopping_MenuArticles"]
+                    </button>
                     @if (DoneCount > 0 && !IsWeekly && CanEdit)
                     {
                         @* A running list is never "next week"; once the shop has been
@@ -323,7 +320,7 @@
             {
                 <p class="muted">@L["Shopping_Empty"]</p>
             }
-            else if (_hideDone && DoneCount == Items.Count)
+            else if (Items.Count > 0 && _hideDone && DoneCount == Items.Count)
             {
                 <p class="muted">@L["Shopping_AllDone"]</p>
             }
@@ -467,17 +464,17 @@
                 <section class="menu-articles" aria-label="@L["Shopping_MenuArticles"]">
                     <h3 class="menu-articles__heading">@L["Shopping_MenuArticles"]</h3>
 
-                    @if (_menuArticles is null)
+                    @if (_menuMeals is null)
                     {
                         <p class="muted">@L["Loading"]</p>
                     }
-                    else if (_menuArticles.Meals.Count == 0)
+                    else if (_menuMeals.Count == 0)
                     {
-                        <p class="muted">@L["Shopping_MenuArticlesNone"]</p>
+                        <p class="muted">@(IsWeekly ? L["Shopping_MenuArticlesNone"] : string.Format(L["Shopping_MenuArticlesListNone"], ShoppingMenuWindowDays))</p>
                     }
                     else
                     {
-                        @foreach (var meal in _menuArticles.Meals)
+                        @foreach (var meal in _menuMeals)
                         {
                             var group = meal;
                             <section class="menu-articles__meal @(group.InCart ? "is-done" : null) @SlotTone.CssClass(group.Slot)"
@@ -595,11 +592,18 @@ else if (_loading)
     // Ticked-off items are out of the way by default: the list is what is still to get.
     private bool _hideDone = true;
 
-    // The menu's articles for the trip's meals, beside the list: on or off per device.
+    // The menu's articles for this list's meals, beside the list: on or off per
+    // device, for every tab. Each tab shows only the articles meant for it.
     private bool _showMenuArticles;
-    private ShoppingMenuArticles? _menuArticles;
+    private IReadOnlyList<ShoppingMenuMeal>? _menuMeals;
 
-    private bool ShowingMenuArticles => IsWeekly && _showMenuArticles;
+    /// <summary>Whose meals <see cref="_menuMeals"/> are: the week or the list, so a failed refresh keeps only its own.</summary>
+    private string? _menuMealsFor;
+
+    private bool ShowingMenuArticles => _showMenuArticles;
+
+    /// <summary>How far ahead an ad hoc list looks for meals, as the server counts it.</summary>
+    private const int ShoppingMenuWindowDays = ShoppingListMenuArticles.WindowDays;
 
     // The add box's suggestions: fetched once per week or list, filtered here as the person types.
     private ShoppingSuggestions? _suggestions;
@@ -712,7 +716,8 @@ else if (_loading)
         _content = null;
         _week = null;
         _suggestions = null;
-        _menuArticles = null;
+        _menuMeals = null;
+        _menuMealsFor = null;
         _options = [];
         _newItem = string.Empty;
         _hideDone = true;
@@ -790,6 +795,7 @@ else if (_loading)
             else
             {
                 _content = await Client.ListAsync(_active!.Key);
+                await LoadMenuArticlesAsync();
             }
 
             _error = null;
@@ -808,15 +814,27 @@ else if (_loading)
         StateHasChanged();
     }
 
-    /// <summary>The shown week's meal articles, when they are being shown.</summary>
+    /// <summary>The shown week's or list's meal articles, when they are being shown.</summary>
     private async Task LoadMenuArticlesAsync()
     {
-        if (ShowingMenuArticles && _week is { } week)
+        if (!ShowingMenuArticles || MenuMealsKey() is not { } key)
         {
-            // A failed refresh keeps what is shown, but only if it is this week's.
-            _menuArticles = await Client.MenuArticlesAsync(week) ?? (_menuArticles?.Week == week ? _menuArticles : null);
+            return;
         }
+
+        var meals = IsWeekly
+            ? (await Client.MenuArticlesAsync(_week!.Value))?.Meals
+            : (await Client.ListMenuArticlesAsync(_active!.Key))?.Meals;
+
+        // A failed refresh keeps what is shown, but only if it is this tab's.
+        _menuMeals = meals ?? (_menuMealsFor == key ? _menuMeals : null);
+        _menuMealsFor = key;
     }
+
+    /// <summary>"week:2026-10-12" or "list:delhaize"; null before the week is known.</summary>
+    private string? MenuMealsKey() => IsWeekly
+        ? _week is { } week ? $"week:{week:yyyy-MM-dd}" : null
+        : _active is { } list ? $"list:{list.Key}" : null;
 
     private async Task ToggleMenuArticlesAsync()
     {
@@ -828,7 +846,7 @@ else if (_loading)
     /// <summary>Ticks a meal's articles as in the cart: the meal's own flag, written to the menu.</summary>
     private async Task SetMealInCartAsync(ShoppingMenuMeal meal, bool inCart)
     {
-        if (_week is not { } week)
+        if (MenuMealsKey() is null)
         {
             return;
         }
@@ -837,16 +855,20 @@ else if (_loading)
 
         try
         {
-            if (await Client.SetMealInCartAsync(week, meal, inCart) is { } updated)
+            var updated = IsWeekly
+                ? (await Client.SetMealInCartAsync(_week!.Value, meal, inCart))?.Meals
+                : (await Client.SetListMealInCartAsync(_active!.Key, meal, inCart))?.Meals;
+
+            if (updated is not null)
             {
-                _menuArticles = updated;
+                _menuMeals = updated;
                 _error = null;
             }
             else
             {
                 // Most likely the meal moved: show what the menu holds now.
                 _error = L["Shopping_Gone"];
-                _menuArticles = await Client.MenuArticlesAsync(week) ?? _menuArticles;
+                await LoadMenuArticlesAsync();
             }
         }
         finally

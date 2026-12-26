@@ -43,15 +43,24 @@ public static class MenuEndpoints
 
         menu.MapPut("/entry", async (
             MenuStore store,
+            AppConfigLoader config,
             GitSyncService sync,
             DeviceContext devices,
             UpsertEntryRequest request,
             HttpContext http) =>
         {
+            // An article's list is a key config knows, or nothing (the weekly
+            // list). A typo from a script is said, not filed under the week.
+            if (Normalize(request.Entry, config.Current.Shopping.EffectiveLists) is not { } entry)
+            {
+                var keys = string.Join(", ", config.Current.Shopping.EffectiveLists.Select(l => l.Key));
+                return Results.BadRequest(new { error = $"An article's list must be one of: {keys} (or left out for the weekly list)." });
+            }
+
             var result = await store.UpsertAsync(
                 request.Date,
                 request.Slot,
-                Normalize(request.Entry),
+                entry,
                 request.EntryIndex,
                 IfMatch(http),
                 http.RequestAborted);
@@ -305,23 +314,36 @@ public static class MenuEndpoints
     /// <summary>
     /// What a client may leave out or send loosely: a null list, an article with
     /// no title. The writer would skip the latter; the former would not reach it.
+    /// An article's list is stored as config spells it, and not at all for the
+    /// weekly list. Null when an article names a list config does not have.
     /// </summary>
-    private static MenuEntry Normalize(MenuEntry entry) => entry with
+    private static MenuEntry? Normalize(MenuEntry entry, IReadOnlyList<ShoppingListDefinition> lists)
     {
-        Links = entry.Links ?? [],
-        Eaters = entry.Eaters ?? [],
-        Articles =
-        [
-            .. (entry.Articles ?? [])
-                .Where(a => a is not null && !string.IsNullOrWhiteSpace(a.Title))
-                .Select(a => new MenuArticle
-                {
-                    Title = a.Title.Trim(),
-                    Url = string.IsNullOrWhiteSpace(a.Url) ? null : a.Url.Trim(),
-                    Quantity = string.IsNullOrWhiteSpace(a.Quantity) ? null : a.Quantity.Trim(),
-                }),
-        ],
-    };
+        var articles = new List<MenuArticle>();
+
+        foreach (var article in (entry.Articles ?? []).Where(a => a is not null && !string.IsNullOrWhiteSpace(a.Title)))
+        {
+            if (!MenuArticleLists.TryNormalize(lists, article.List, out var list))
+            {
+                return null;
+            }
+
+            articles.Add(new MenuArticle
+            {
+                Title = article.Title.Trim(),
+                Url = string.IsNullOrWhiteSpace(article.Url) ? null : article.Url.Trim(),
+                Quantity = string.IsNullOrWhiteSpace(article.Quantity) ? null : article.Quantity.Trim(),
+                List = list,
+            });
+        }
+
+        return entry with
+        {
+            Links = entry.Links ?? [],
+            Eaters = entry.Eaters ?? [],
+            Articles = articles,
+        };
+    }
 
     /// <summary>
     /// Tells the sync service who to name in the commit. Each commit carries one

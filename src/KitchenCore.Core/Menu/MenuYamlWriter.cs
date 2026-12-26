@@ -197,6 +197,13 @@ public sealed class MenuYamlWriter(IReadOnlyList<SlotDefinition> slots)
                     emitter.Emit(new Scalar(null, null, article.Quantity.Trim(), ScalarStyle.DoubleQuoted, false, true));
                 }
 
+                if (!string.IsNullOrWhiteSpace(article.List))
+                {
+                    // Absent means the weekly list; the API stores null for it.
+                    emitter.Emit(Key("list"));
+                    emitter.Emit(Value(article.List.Trim()));
+                }
+
                 emitter.Emit(new MappingEnd());
             }
 

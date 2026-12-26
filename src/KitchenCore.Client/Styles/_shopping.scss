@@ -617,6 +617,12 @@
     margin-right: $space-2;
     vertical-align: -0.35rem;
   }
+
+  // Beside a meal's article, saying which list it is bought on.
+  &--small {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
 }
 
 // The current tab takes its shop's colour on its edge, where there is one.

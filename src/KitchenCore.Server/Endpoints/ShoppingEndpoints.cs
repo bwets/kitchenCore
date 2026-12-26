@@ -71,29 +71,8 @@ public static class ShoppingEndpoints
             DateOnly week,
             ShoppingMealInCart change,
             CancellationToken cancellationToken) =>
-        {
-            var (refusal, write) = await view.SetInCartAsync(week, change, cancellationToken);
-
-            if (refusal == ShoppingRefusal.NotFound)
-            {
-                return Results.NotFound(new { error = "That meal is no longer there." });
-            }
-
-            if (write is { Success: false })
-            {
-                return Results.Problem(
-                    title: "The menu could not be saved.",
-                    detail: write.Error,
-                    statusCode: StatusCodes.Status500InternalServerError);
-            }
-
-            if (write is not null)
-            {
-                sync.Notify(devices.Current.Name);
-            }
-
-            return Results.Ok(view.For(week));
-        }).RequireRole(Section.Shopping, SectionRole.Editor);
+            InCartAnswer(await view.SetInCartAsync(week, change, cancellationToken), () => view.For(week), sync, devices))
+            .RequireRole(Section.Shopping, SectionRole.Editor);
 
         // What was on earlier lists, for the add box.
         session.MapGet("/suggestions", (ShoppingStore store, DateOnly week) => Results.Ok(store.Suggestions(week)))
@@ -308,6 +287,30 @@ public static class ShoppingEndpoints
         list.MapGet("/", (ShoppingStore store, string list) => Results.Ok(store.List(list)))
             .RequireRole(Section.Shopping, SectionRole.Viewer);
 
+        // The articles to order on this list for the meals of the coming days
+        // (ShoppingMenuArticlesView.AdHocWindowDays from today), grouped per meal:
+        // the weekly list's menu-articles, for a list without a trip.
+        list.MapGet("/menu-articles", (ShoppingMenuArticlesView view, TimeProvider time, string list) =>
+            Results.Ok(view.ForList(list, DateOnly.FromDateTime(time.GetLocalNow().DateTime))))
+            .RequireRole(Section.Shopping, SectionRole.Viewer);
+
+        // A meal's group ticked off from this tab: the meal's own inCart, as from the weekly list.
+        list.MapPost("/menu-articles/in-cart", async (
+            ShoppingMenuArticlesView view,
+            GitSyncService sync,
+            DeviceContext devices,
+            TimeProvider time,
+            string list,
+            ShoppingMealInCart change,
+            CancellationToken cancellationToken) =>
+        {
+            var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+
+            return InCartAnswer(
+                await view.SetInCartForListAsync(today, change, cancellationToken),
+                () => view.ForList(list, today), sync, devices);
+        }).RequireRole(Section.Shopping, SectionRole.Editor);
+
         list.MapGet("/suggestions", (ShoppingStore store, TimeProvider time, string list) =>
             Results.Ok(store.ListSuggestions(list, DateOnly.FromDateTime(time.GetLocalNow().DateTime))))
             .RequireRole(Section.Shopping, SectionRole.Requestor);
@@ -464,6 +467,36 @@ public static class ShoppingEndpoints
         return Answer(
             await store.TransferItemAsync(from, transfer.Ordinal, transfer.Title, to, RemoveOnlyBy(devices), cancellationToken),
             current, sync, devices);
+    }
+
+    /// <summary>A meal group's tick, answered with the tab's menu articles as they now stand.</summary>
+    private static IResult InCartAnswer(
+        (ShoppingRefusal Refusal, Core.Menu.MenuWriteResult? Write) outcome,
+        Func<object> current,
+        GitSyncService sync,
+        DeviceContext devices)
+    {
+        var (refusal, write) = outcome;
+
+        if (refusal == ShoppingRefusal.NotFound)
+        {
+            return Results.NotFound(new { error = "That meal is no longer there." });
+        }
+
+        if (write is { Success: false })
+        {
+            return Results.Problem(
+                title: "The menu could not be saved.",
+                detail: write.Error,
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        if (write is not null)
+        {
+            sync.Notify(devices.Current.Name);
+        }
+
+        return Results.Ok(current());
     }
 
     /// <summary>The picture's path once stored, or null when it is empty, too large or not a picture.</summary>

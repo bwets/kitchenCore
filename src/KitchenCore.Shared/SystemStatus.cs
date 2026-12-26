@@ -64,6 +64,9 @@ public sealed record SystemStatus
     /// <summary>Who can be marked as eating a meal, in display order.</summary>
     public IReadOnlyList<PersonDefinition> People { get; init; } = [];
 
+    /// <summary>The shopping lists, in tab order: where a meal's articles can go.</summary>
+    public IReadOnlyList<ShoppingListDefinition> ShoppingLists { get; init; } = [];
+
     /// <summary>Who a meal starts with, by slot and weekday. See <see cref="EaterDefaults"/>.</summary>
     public IReadOnlyList<EaterRule> DefaultEaters { get; init; } = [];
     /// <summary>First day of the week. Monday for this family.</summary>

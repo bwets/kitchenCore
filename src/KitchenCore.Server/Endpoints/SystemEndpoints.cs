@@ -27,6 +27,7 @@ public static class SystemEndpoints
                 Git = await detector.GetStatusAsync(cancellationToken),
                 Slots = config.OrderedSlots,
                 People = config.People,
+                ShoppingLists = config.Shopping.EffectiveLists,
                 DefaultEaters = config.DefaultEaters ?? [],
                 WeekStart = config.WeekStart,
                 DefaultCulture = config.Locale.Default,

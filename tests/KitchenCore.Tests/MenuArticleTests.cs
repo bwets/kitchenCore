@@ -147,10 +147,11 @@ public class MenuArticleTests
         var thursday = new DateOnly(2026, 9, 24);
         var chicken = EntryAt(scenario.Store.LoadRange(thursday, thursday), thursday, "dinner");
 
-        // The fixture's three: two written in full, one a bare line.
-        Assert.Equal(3, chicken.Articles.Count);
+        // The fixture's four: two written in full, one a bare line, one for another list.
+        Assert.Equal(4, chicken.Articles.Count);
         Assert.Equal("1", chicken.Articles[0].Quantity);
         Assert.Equal("Échalotes", chicken.Articles[2].Title);
+        Assert.Equal("delhaize", chicken.Articles[3].List);
     }
 
     [Fact]
@@ -201,7 +202,8 @@ public class MenuArticleTests
         Assert.Equal(
             [(new DateOnly(2026, 10, 15), "lunch", "Omelette"), (new DateOnly(2026, 10, 16), "dinner", "Saumon poêlé, brocoli vapeur, quinoa")],
             view.Meals.Select(m => (m.Date, m.Slot, m.Title)));
-        Assert.Equal([Salmon, Broccoli], view.Meals[1].Articles);
+        // Each with its list resolved: none written is the weekly list.
+        Assert.Equal([Salmon with { List = "auchan" }, Broccoli with { List = "auchan" }], view.Meals[1].Articles);
         Assert.False(view.Meals[1].InCart);
     }
 
@@ -246,6 +248,151 @@ public class MenuArticleTests
         // A meal that is not (or no longer) what was shown is refused.
         Assert.Equal(ShoppingRefusal.NotFound, (await scenario.MenuArticles.SetInCartAsync(week, change with { Title = "Autre chose" })).Refusal);
         Assert.Equal(ShoppingRefusal.NotFound, (await scenario.MenuArticles.SetInCartAsync(week, change with { Date = new DateOnly(2026, 10, 30) })).Refusal);
+    }
+
+    private static readonly MenuArticle Wine = new() { Title = "Riesling 75 cl", Quantity = "1", List = "delhaize" };
+
+    private static readonly MenuArticle Candles = new() { Title = "Bougies", List = "others" };
+
+    [Fact]
+    public void An_articles_list_is_written_after_its_other_fields_and_read_back()
+    {
+        var entry = new MenuEntry { Title = "Choucroute", Articles = [Salmon, Wine, Candles] };
+        var day = new MenuDayRecord(new DateOnly(2026, 12, 30), [new SlotEntry("dinner", entry)]);
+
+        var yaml = Writer().Write(2026, [day]).Replace("\r\n", "\n");
+
+        Assert.Contains(
+            "        - title: Riesling 75 cl\n" +
+            "          quantity: \"1\"\n" +
+            "          list: delhaize\n" +
+            "        - title: Bougies\n" +
+            "          list: others\n",
+            yaml);
+
+        // No list is the weekly list, and is not written at all.
+        Assert.Equal(2, yaml.Split("list:").Length - 1);
+        Assert.DoesNotContain("list:", yaml[..yaml.IndexOf("Riesling", StringComparison.Ordinal)]);
+
+        var read = MenuYamlReader.Read("2026-12.yaml", yaml).Days.Single().Slots.Single().Entry;
+        Assert.Equal([Salmon, Wine, Candles], read.Articles);
+        Assert.Equal(yaml, Writer().Write(2026, MenuYamlReader.Read("2026-12.yaml", yaml).Days).Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public async Task An_unknown_list_falls_back_to_the_weekly_list_is_reported_and_is_kept()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+
+        scenario.WriteMenuFile("2026-12.yaml", """
+            year: 2026
+            days:
+              2026-12-30:
+                dinner:
+                  title: Raclette
+                  articles:
+                    - title: Fromage à raclette
+                      list: Delhaize
+                    - title: Cornichons
+                      list: carrefour
+            """);
+
+        var date = new DateOnly(2026, 12, 30);
+        var range = scenario.Store.LoadRange(date, date);
+
+        // Read, not refused: the unknown key is reported once, the known one
+        // (whatever its case) is not.
+        var issue = Assert.Single(range.Issues);
+        Assert.Contains("carrefour", issue.Message);
+        Assert.Equal(date, issue.Date);
+        Assert.Equal("dinner", issue.Slot);
+
+        var lists = scenario.Shopping.Definitions;
+        var articles = EntryAt(range, date, "dinner").Articles;
+        Assert.Equal("delhaize", MenuArticleLists.Resolve(lists, articles[0].List)!.Key);
+        Assert.Equal("auchan", MenuArticleLists.Resolve(lists, articles[1].List)!.Key);
+
+        // A write elsewhere in the month keeps the key as written, so fixing config fixes it.
+        await scenario.Store.UpsertAsync(date.AddDays(1), "lunch", new MenuEntry { Title = "Soupe" });
+        Assert.Contains("list: carrefour", scenario.ReadMenuFile("2026-12.yaml"));
+    }
+
+    [Fact]
+    public void A_list_sent_by_a_client_is_stored_as_config_spells_it_and_not_at_all_for_the_week()
+    {
+        var lists = AppConfig.CreateDefault().Shopping.EffectiveLists;
+
+        Assert.True(MenuArticleLists.TryNormalize(lists, null, out var none));
+        Assert.Null(none);
+        Assert.True(MenuArticleLists.TryNormalize(lists, "auchan", out var weekly));
+        Assert.Null(weekly);
+        Assert.True(MenuArticleLists.TryNormalize(lists, " Delhaize ", out var delhaize));
+        Assert.Equal("delhaize", delhaize);
+        Assert.False(MenuArticleLists.TryNormalize(lists, "carrefour", out _));
+    }
+
+    [Fact]
+    public async Task Each_list_shows_only_its_own_articles_the_weekly_one_over_the_trip()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+
+        var week = new DateOnly(2026, 10, 12);
+        await scenario.Shopping.SetScheduleAsync(week, new ShoppingScheduleUpdate
+        {
+            Order = new DateTime(2026, 10, 13, 20, 0, 0),
+            Delivery = new DateTime(2026, 10, 15, 15, 0, 0),
+            CoversFrom = new DateOnly(2026, 10, 15),
+            CoversTo = new DateOnly(2026, 10, 21),
+        });
+
+        // One meal, two lists; one meal with only a Delhaize article; an unknown list.
+        await scenario.Store.UpsertAsync(new DateOnly(2026, 10, 16), "dinner", new MenuEntry { Title = "Choucroute", Articles = [Salmon, Wine] });
+        await scenario.Store.UpsertAsync(new DateOnly(2026, 10, 17), "dinner", new MenuEntry { Title = "Apéro", Articles = [Wine] });
+        await scenario.Store.UpsertAsync(new DateOnly(2026, 10, 18), "lunch", new MenuEntry { Title = "Omelette", Articles = [Broccoli with { List = "nowhere" }] });
+
+        var weekly = scenario.MenuArticles.For(week);
+
+        Assert.Equal("auchan", weekly.List);
+        Assert.Equal(["Choucroute", "Omelette"], weekly.Meals.Select(m => m.Title));
+        Assert.Equal([Salmon with { List = "auchan" }], weekly.Meals[0].Articles);
+        Assert.Equal("auchan", weekly.Meals[1].Articles.Single().List);
+
+        // The same meal on the Delhaize tab, with its own share only.
+        var delhaize = scenario.MenuArticles.ForList("delhaize", new DateOnly(2026, 10, 16));
+        Assert.Equal(["Choucroute", "Apéro"], delhaize.Meals.Select(m => m.Title));
+        Assert.Equal([Wine], delhaize.Meals[0].Articles);
+        Assert.Empty(scenario.MenuArticles.ForList("others", new DateOnly(2026, 10, 16)).Meals);
+    }
+
+    [Fact]
+    public async Task An_ad_hoc_list_looks_at_the_next_fourteen_days_from_today()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+
+        var today = new DateOnly(2026, 12, 26);
+        var last = today.AddDays(ShoppingMenuArticlesView.AdHocWindowDays - 1);
+
+        await scenario.Store.UpsertAsync(today.AddDays(-1), "dinner", new MenuEntry { Title = "Hier", Articles = [Wine] });
+        await scenario.Store.UpsertAsync(today, "dinner", new MenuEntry { Title = "Aujourd'hui", Articles = [Wine] });
+        await scenario.Store.UpsertAsync(last, "dinner", new MenuEntry { Title = "Dernier jour", Articles = [Wine] });
+        await scenario.Store.UpsertAsync(last.AddDays(1), "dinner", new MenuEntry { Title = "Trop tard", Articles = [Wine] });
+
+        var view = scenario.MenuArticles.ForList("delhaize", today);
+
+        Assert.Equal(14, ShoppingMenuArticlesView.AdHocWindowDays);
+        Assert.Equal(today, view.From);
+        Assert.Equal(last, view.To);
+        Assert.Equal(["Aujourd'hui", "Dernier jour"], view.Meals.Select(m => m.Title));
+
+        // The tick from that tab: a meal in the window is set, one outside is not there.
+        var meal = view.Meals[0];
+        var change = new ShoppingMealInCart { Date = meal.Date, Slot = meal.Slot, EntryIndex = meal.EntryIndex, Title = meal.Title, InCart = true };
+
+        Assert.Equal(ShoppingRefusal.None, (await scenario.MenuArticles.SetInCartForListAsync(today, change)).Refusal);
+        Assert.True(scenario.MenuArticles.ForList("delhaize", today).Meals[0].InCart);
+        Assert.Equal(
+            ShoppingRefusal.NotFound,
+            (await scenario.MenuArticles.SetInCartForListAsync(today, change with { Date = today.AddDays(-1), Title = "Hier" })).Refusal);
     }
 
     private static MenuEntry EntryAt(MenuRangeResponse range, DateOnly date, string slot) =>

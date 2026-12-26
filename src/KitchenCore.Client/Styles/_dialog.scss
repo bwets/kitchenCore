@@ -650,6 +650,13 @@
     font-size: 0.85rem;
     font-variant-numeric: tabular-nums;
   }
+
+  // The shopping list it goes on, as the shop's mark.
+  &__list {
+    flex: none;
+    display: inline-flex;
+    align-self: center;
+  }
 }
 
 // Articles, edited: product and quantity on one line, the link under them.
@@ -669,6 +676,14 @@
 
   &__url {
     grid-column: 1 / -1;
+    font-size: 0.85rem;
+
+    // With a list to pick, the link shares its line with the dropdown.
+    &--beside { grid-column: 1; }
+  }
+
+  &__list {
+    grid-column: 2 / -1;
     font-size: 0.85rem;
   }
 

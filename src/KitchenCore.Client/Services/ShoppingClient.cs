@@ -144,16 +144,7 @@ public sealed class ShoppingClient(HttpClient http) : IShoppingSchedule
         try
         {
             var response = await http.PostAsJsonAsync(
-                $"{ShoppingScope.Week(week).Base}/menu-articles/in-cart",
-                new ShoppingMealInCart
-                {
-                    Date = meal.Date,
-                    Slot = meal.Slot,
-                    EntryIndex = meal.EntryIndex,
-                    Title = meal.Title,
-                    InCart = inCart,
-                },
-                cancellationToken);
+                $"{ShoppingScope.Week(week).Base}/menu-articles/in-cart", InCartBody(meal, inCart), cancellationToken);
 
             return response.IsSuccessStatusCode
                 ? await response.Content.ReadFromJsonAsync<ShoppingMenuArticles>(cancellationToken)
@@ -164,6 +155,51 @@ public sealed class ShoppingClient(HttpClient http) : IShoppingSchedule
             return null;
         }
     }
+
+    /// <summary>
+    /// The articles to order on an ad hoc list for the meals of the coming days.
+    /// A view on the menu, so a failure is "nothing to show", as for a week.
+    /// </summary>
+    public async Task<ShoppingListMenuArticles?> ListMenuArticlesAsync(string list, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<ShoppingListMenuArticles>(
+                $"{ShoppingScope.List(list).Base}/menu-articles", cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Ticks a meal's articles from an ad hoc list's tab. The view as it now stands, or null.</summary>
+    public async Task<ShoppingListMenuArticles?> SetListMealInCartAsync(
+        string list, ShoppingMenuMeal meal, bool inCart, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await http.PostAsJsonAsync(
+                $"{ShoppingScope.List(list).Base}/menu-articles/in-cart", InCartBody(meal, inCart), cancellationToken);
+
+            return response.IsSuccessStatusCode
+                ? await response.Content.ReadFromJsonAsync<ShoppingListMenuArticles>(cancellationToken)
+                : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static ShoppingMealInCart InCartBody(ShoppingMenuMeal meal, bool inCart) => new()
+    {
+        Date = meal.Date,
+        Slot = meal.Slot,
+        EntryIndex = meal.EntryIndex,
+        Title = meal.Title,
+        InCart = inCart,
+    };
 
     /// <summary>
     /// A write. Every one answers with the list as it now stands -- the week's

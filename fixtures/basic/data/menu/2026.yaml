@@ -59,7 +59,8 @@ days:
       title: Poulet rôti / haricots
       # What to order for it, written by the menu planner: the shop's own
       # product name, its page and how many. Only the title is required; a
-      # bare line is a title alone.
+      # bare line is a title alone. `list:` is the shopping list it is bought
+      # on, a key from config shopping.lists; absent is the weekly list.
       articles:
         - title: Poulet fermier Label Rouge 1,5 kg
           url: https://example.com/shop/poulet-fermier
@@ -67,6 +68,9 @@ days:
         - title: Haricots verts extra-fins 1 kg
           url: https://example.com/shop/haricots-verts
         - Échalotes
+        - title: Riesling Grand Cru 75 cl
+          quantity: "1"
+          list: delhaize
 
   2026-09-25:
     lunch:

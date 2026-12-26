@@ -57,6 +57,9 @@ public sealed partial class ShoppingStore
         }),
     ];
 
+    /// <summary>Every list config defines, in tab order, without counting anything.</summary>
+    public IReadOnlyList<ShoppingListDefinition> Definitions => config.Current.Shopping.EffectiveLists;
+
     /// <summary>The ad hoc list with that key, or null when config has no such list.</summary>
     public ShoppingListDefinition? AdHocList(string key) =>
         config.Current.Shopping.EffectiveLists.FirstOrDefault(l => !l.Weekly && string.Equals(l.Key, key, StringComparison.Ordinal));

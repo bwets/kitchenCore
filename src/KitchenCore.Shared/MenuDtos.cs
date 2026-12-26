@@ -52,6 +52,65 @@ public sealed record MenuArticle
 
     /// <summary>Free text: "1", "2 x 250 g", "un sachet".</summary>
     public string? Quantity { get; init; }
+
+    /// <summary>
+    /// The shopping list it is bought on: a key of config <c>shopping.lists</c>
+    /// ("delhaize", "others"...). Null is the weekly list, and so is a key config
+    /// does not know (see <see cref="MenuArticleLists"/>). Stored as <c>list:</c>,
+    /// omitted for the weekly list.
+    /// </summary>
+    public string? List { get; init; }
+}
+
+/// <summary>
+/// Which shopping list an article goes on. One place for the rule, since the
+/// server filters by it and the entry dialog preselects by it.
+/// </summary>
+public static class MenuArticleLists
+{
+    /// <summary>
+    /// The list config has under that key, else the weekly list: an article
+    /// without a list, or with one nobody configured, is bought with the week.
+    /// Null only when config has no weekly list and the key matches nothing.
+    /// </summary>
+    public static ShoppingListDefinition? Resolve(IEnumerable<ShoppingListDefinition> lists, string? key)
+    {
+        var all = lists as IReadOnlyCollection<ShoppingListDefinition> ?? [.. lists];
+
+        return Find(all, key) ?? all.FirstOrDefault(l => l.Weekly);
+    }
+
+    /// <summary>A key config knows. No key at all counts as known: it is the default.</summary>
+    public static bool IsKnown(IEnumerable<ShoppingListDefinition> lists, string? key) =>
+        string.IsNullOrWhiteSpace(key) || Find(lists, key) is not null;
+
+    /// <summary>
+    /// What to store for a key a client sent: null for the weekly list (absent or
+    /// named), the configured key otherwise, compared without case. False when
+    /// config has no such list.
+    /// </summary>
+    public static bool TryNormalize(IEnumerable<ShoppingListDefinition> lists, string? key, out string? stored)
+    {
+        stored = null;
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return true;
+        }
+
+        if (Find(lists, key) is not { } list)
+        {
+            return false;
+        }
+
+        stored = list.Weekly ? null : list.Key;
+        return true;
+    }
+
+    private static ShoppingListDefinition? Find(IEnumerable<ShoppingListDefinition> lists, string? key) =>
+        string.IsNullOrWhiteSpace(key)
+            ? null
+            : lists.FirstOrDefault(l => string.Equals(l.Key, key.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>

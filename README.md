@@ -122,8 +122,9 @@ never means touching a year file. Notes are Markdown. Undated requests live in
 `data/menu/requests.yaml`.
 
 A meal can carry `articles:`, the exact shop products to order for it (title,
-link, quantity); the weekly shopping list can show them for the meals its trip
-covers. Dishes get 1 to 5 stars from anyone, in `data/menu/votes.yaml`, under a
+link, quantity, and the shopping list it is bought on, `list:`, the weekly one
+when left out); each list's tab can show its own: the weekly list for the meals
+its trip covers, the other lists for the meals of the next 14 days. Dishes get 1 to 5 stars from anyone, in `data/menu/votes.yaml`, under a
 family member's initial or anonymously: the device that voted is never recorded,
 and votes are committed to git under a neutral name, never a device's.
 

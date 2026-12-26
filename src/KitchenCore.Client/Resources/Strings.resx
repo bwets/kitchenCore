@@ -252,4 +252,7 @@
   <data name="Shopping_MenuArticles" xml:space="preserve"><value>Menu articles</value></data>
   <data name="Shopping_MenuArticlesHint" xml:space="preserve"><value>Also show the articles to order for the meals this trip covers.</value></data>
   <data name="Shopping_MenuArticlesNone" xml:space="preserve"><value>No meal of this trip has articles to order.</value></data>
+  <data name="Articles_List" xml:space="preserve"><value>Shopping list</value></data>
+  <data name="Shopping_MenuArticlesListHint" xml:space="preserve"><value>Also show the articles to order on this list for the meals of the next {0} days.</value></data>
+  <data name="Shopping_MenuArticlesListNone" xml:space="preserve"><value>No meal of the next {0} days has articles to order on this list.</value></data>
 </root>

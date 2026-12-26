@@ -252,4 +252,7 @@
   <data name="Shopping_MenuArticles" xml:space="preserve"><value>Articles des menus</value></data>
   <data name="Shopping_MenuArticlesHint" xml:space="preserve"><value>Afficher aussi les articles à commander pour les repas que couvrent ces courses.</value></data>
   <data name="Shopping_MenuArticlesNone" xml:space="preserve"><value>Aucun repas de ces courses n’a d’article à commander.</value></data>
+  <data name="Articles_List" xml:space="preserve"><value>Liste de courses</value></data>
+  <data name="Shopping_MenuArticlesListHint" xml:space="preserve"><value>Afficher aussi les articles à commander sur cette liste pour les repas des {0} prochains jours.</value></data>
+  <data name="Shopping_MenuArticlesListNone" xml:space="preserve"><value>Aucun repas des {0} prochains jours n’a d’article à commander sur cette liste.</value></data>
 </root>

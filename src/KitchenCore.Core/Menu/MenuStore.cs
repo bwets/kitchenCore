@@ -161,9 +161,40 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
             To = to,
             Days = days,
             Requests = requests.List(),
-            Issues = index.Issues,
+            Issues = [.. index.Issues, .. ArticleListIssues(days)],
             Version = MenuShardIndex.VersionOf(paths.MenuRoot),
         };
+    }
+
+    /// <summary>
+    /// An article whose <c>list:</c> config does not know -- a typo, or a list
+    /// since removed. It is bought with the week meanwhile, and the key is kept
+    /// in the file, so restoring the list in config puts it back.
+    /// </summary>
+    private IEnumerable<DataIssue> ArticleListIssues(IEnumerable<Shared.MenuDay> days)
+    {
+        var lists = config.Current.Shopping.EffectiveLists;
+
+        foreach (var day in days)
+        {
+            foreach (var cell in day.Cells)
+            {
+                foreach (var key in cell.Entries
+                             .SelectMany(e => e.Articles)
+                             .Select(a => a.List)
+                             .Where(k => !MenuArticleLists.IsKnown(lists, k))
+                             .Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    yield return new DataIssue
+                    {
+                        Message = $"An article of the '{cell.Slot}' meal on {day.Date:yyyy-MM-dd} is for the shopping list '{key}', " +
+                                  "which config does not have; it goes on the weekly list.",
+                        Date = day.Date,
+                        Slot = cell.Slot,
+                    };
+                }
+            }
+        }
     }
 
     /// <summary>Every title ever used, for the create dialog's autocomplete.</summary>

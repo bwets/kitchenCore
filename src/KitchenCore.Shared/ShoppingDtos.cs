@@ -311,7 +311,8 @@ public sealed record ShoppingMenuMeal
 
 /// <summary>
 /// Answer of GET /api/shopping/sessions/{week}/menu-articles: the meals the
-/// week's trip covers that have articles to order, in date and slot order.
+/// week's trip covers that have articles to order on the weekly list, in date
+/// and slot order, each with only those articles.
 /// </summary>
 public sealed record ShoppingMenuArticles
 {
@@ -321,10 +322,37 @@ public sealed record ShoppingMenuArticles
 
     public required DateOnly CoversTo { get; init; }
 
+    /// <summary>The weekly list's key: what every article here has as its <c>list</c>.</summary>
+    public string? List { get; init; }
+
     public IReadOnlyList<ShoppingMenuMeal> Meals { get; init; } = [];
 }
 
-/// <summary>Body of POST /api/shopping/sessions/{week}/menu-articles/in-cart.</summary>
+/// <summary>
+/// Answer of GET /api/shopping/lists/{list}/menu-articles: the meals from today
+/// on, over a fixed window (an ad hoc list has no trip to bound it), that have
+/// articles to order on that list, each with only those articles.
+/// </summary>
+public sealed record ShoppingListMenuArticles
+{
+    /// <summary>How many days, today included, an ad hoc list looks ahead for meals.</summary>
+    public const int WindowDays = 14;
+
+    public required string List { get; init; }
+
+    /// <summary>Today, on the server.</summary>
+    public required DateOnly From { get; init; }
+
+    /// <summary>The window's last day, included.</summary>
+    public required DateOnly To { get; init; }
+
+    public IReadOnlyList<ShoppingMenuMeal> Meals { get; init; } = [];
+}
+
+/// <summary>
+/// Body of POST /api/shopping/sessions/{week}/menu-articles/in-cart, and of
+/// POST /api/shopping/lists/{list}/menu-articles/in-cart.
+/// </summary>
 public sealed record ShoppingMealInCart
 {
     public required DateOnly Date { get; init; }
