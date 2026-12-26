@@ -24,6 +24,8 @@ public sealed class FixtureScenario : IDisposable
         Store = new MenuStore(Paths, Config, Requests);
         Photos = new ShoppingPhotos(Paths);
         Shopping = new ShoppingStore(Paths, Config, Photos);
+        Votes = new VoteStore(Paths, Config);
+        MenuArticles = new ShoppingMenuArticlesView(Store, Shopping);
     }
 
     public string Root { get; }
@@ -41,6 +43,10 @@ public sealed class FixtureScenario : IDisposable
     public ShoppingStore Shopping { get; }
 
     public ShoppingPhotos Photos { get; }
+
+    public VoteStore Votes { get; }
+
+    public ShoppingMenuArticlesView MenuArticles { get; }
 
     public string MenuRoot => Paths.MenuRoot;
 

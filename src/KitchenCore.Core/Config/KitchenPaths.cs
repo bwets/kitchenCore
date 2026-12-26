@@ -31,6 +31,9 @@ public sealed class KitchenPaths
     public string MenuRoot => Path.Combine(DataRoot, "menu");
     public string ShoppingRoot => Path.Combine(DataRoot, "shopping");
 
+    /// <summary>The dish votes. Committed apart from everything else, under no one's name: see GitSyncService.</summary>
+    public string VotesFile => Path.Combine(MenuRoot, "votes.yaml");
+
     public string AppConfigFile => Path.Combine(ConfigRoot, "app.yaml");
     public string DevicesFile => Path.Combine(ConfigRoot, "devices.yaml");
 

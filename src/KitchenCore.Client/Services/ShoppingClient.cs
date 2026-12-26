@@ -121,6 +121,51 @@ public sealed class ShoppingClient(HttpClient http) : IShoppingSchedule
         SendAsync(ShoppingScope.List(list), HttpMethod.Post, "clear", null, cancellationToken);
 
     /// <summary>
+    /// The articles of the meals a week's trip covers. A view on the menu, so a
+    /// failure is "nothing to show" rather than an error on the list.
+    /// </summary>
+    public async Task<ShoppingMenuArticles?> MenuArticlesAsync(DateOnly week, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<ShoppingMenuArticles>(
+                $"{ShoppingScope.Week(week).Base}/menu-articles", cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Ticks a meal's articles as in the cart, or not. The view as it now stands, or null.</summary>
+    public async Task<ShoppingMenuArticles?> SetMealInCartAsync(
+        DateOnly week, ShoppingMenuMeal meal, bool inCart, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await http.PostAsJsonAsync(
+                $"{ShoppingScope.Week(week).Base}/menu-articles/in-cart",
+                new ShoppingMealInCart
+                {
+                    Date = meal.Date,
+                    Slot = meal.Slot,
+                    EntryIndex = meal.EntryIndex,
+                    Title = meal.Title,
+                    InCart = inCart,
+                },
+                cancellationToken);
+
+            return response.IsSuccessStatusCode
+                ? await response.Content.ReadFromJsonAsync<ShoppingMenuArticles>(cancellationToken)
+                : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// A write. Every one answers with the list as it now stands -- the week's
     /// session, or the ad hoc list -- so the page shows the result without a
     /// second round trip.

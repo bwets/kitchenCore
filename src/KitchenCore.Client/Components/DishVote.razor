@@ -1,0 +1,157 @@
+@implements IDisposable
+@inject VoteClient Votes
+@inject DeviceSettings Settings
+@inject SystemStatusService Status
+@inject IStringLocalizer<Strings> L
+
+@*
+    1 to 5 stars for a dish, from a meal that has been served.
+
+    Who is voting is the voter's own choice among the family, or nobody: the
+    device is never sent, so a vote cannot be traced back to the phone it came
+    from. The last choice is remembered on this device, Anonymous by default.
+    A tap on a star is the vote; there is no confirm step, and voting again is
+    simply another vote.
+*@
+
+<section class="dish-vote" aria-label="@L["Vote_Label"]">
+    <header class="dish-vote__head">
+        <span class="field__label">@L["Vote_Label"]</span>
+        <span class="dish-vote__summary">
+            @if (Rating is { Count: > 0 } rating)
+            {
+                <span class="dish-vote__average" title="@string.Format(L["Vote_Summary"], rating.Average.ToString("0.0"), rating.Count)">
+                    <span aria-hidden="true">★</span> @rating.Average.ToString("0.0")
+                </span>
+                <span class="dish-vote__count">@string.Format(rating.Count == 1 ? L["Vote_CountOne"] : L["Vote_Count"], rating.Count)</span>
+            }
+            else
+            {
+                <span class="dish-vote__count">@L["Vote_None"]</span>
+            }
+        </span>
+    </header>
+
+    <div class="dish-vote__stars" role="group" aria-label="@L["Vote_Stars"]">
+        @for (var n = 1; n <= 5; n++)
+        {
+            var stars = n;
+            <button type="button"
+                    class="dish-vote__star @(stars <= _given ? "is-on" : null)"
+                    aria-label="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
+                    title="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
+                    disabled="@_busy"
+                    @onclick="() => VoteAsync(stars)">
+                ★
+            </button>
+        }
+    </div>
+
+    <div class="dish-vote__who" role="radiogroup" aria-label="@L["Vote_Who"]">
+        @foreach (var person in People)
+        {
+            var key = person.Key;
+            <button type="button" role="radio"
+                    class="eater @(_voter == key ? "is-on" : null)"
+                    title="@person.Display"
+                    aria-checked="@(_voter == key ? "true" : "false")"
+                    @onclick="() => ChooseAsync(key)">
+                @key
+            </button>
+        }
+        <button type="button" role="radio"
+                class="eater dish-vote__anonymous @(_voter is null ? "is-on" : null)"
+                aria-checked="@(_voter is null ? "true" : "false")"
+                @onclick="() => ChooseAsync(null)">
+            @L["Vote_Anonymous"]
+        </button>
+    </div>
+
+    @if (_message is { Length: > 0 })
+    {
+        <p class="dish-vote__message" role="status">@_message</p>
+    }
+</section>
+
+@code {
+    /// <summary>The dish, as titled on the meal.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>The meal it is voted from.</summary>
+    [Parameter]
+    public DateOnly? Date { get; set; }
+
+    [Parameter]
+    public string? Slot { get; set; }
+
+    /// <summary>A configured person's key, or null for anonymous.</summary>
+    private string? _voter;
+
+    /// <summary>The stars just given here, shown filled; 0 before voting.</summary>
+    private int _given;
+    private bool _busy;
+    private string? _message;
+    private string? _lastTitle;
+
+    private DishRating? Rating => Votes.For(Title);
+
+    private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Votes.Changed += OnChanged;
+
+        // Only a key that is still a configured person; anything else is anonymous.
+        var stored = await Settings.GetAsync(DeviceSettings.VoterKey);
+        _voter = People.FirstOrDefault(p => string.Equals(p.Key, stored, StringComparison.OrdinalIgnoreCase))?.Key;
+
+        await Votes.LoadAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_lastTitle != Title)
+        {
+            _lastTitle = Title;
+            _given = 0;
+            _message = null;
+        }
+    }
+
+    private async Task ChooseAsync(string? key)
+    {
+        _voter = key;
+        await Settings.SetAsync(DeviceSettings.VoterKey, key);
+    }
+
+    private async Task VoteAsync(int stars)
+    {
+        _busy = true;
+        _message = null;
+
+        var rating = await Votes.VoteAsync(new NewVote
+        {
+            Title = Title,
+            Stars = stars,
+            By = _voter,
+            Date = Date,
+            Slot = Slot,
+        });
+
+        _busy = false;
+
+        if (rating is null)
+        {
+            _message = L["Vote_Failed"];
+            return;
+        }
+
+        _given = stars;
+        _message = L["Vote_Thanks"];
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Votes.Changed -= OnChanged;
+}

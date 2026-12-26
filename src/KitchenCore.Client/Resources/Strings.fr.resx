@@ -229,4 +229,27 @@
   <data name="Entry_Untitled" xml:space="preserve"><value>À définir</value></data>
   <data name="EatingOut_Label" xml:space="preserve"><value>Mange dehors</value></data>
   <data name="EatingOut_Hint" xml:space="preserve"><value>Repas pris dehors : rien à cuisiner ni à acheter.</value></data>
+  <data name="Vote_Label" xml:space="preserve"><value>Votre note</value></data>
+  <data name="Vote_Summary" xml:space="preserve"><value>Moyenne {0} sur 5, sur {1} votes</value></data>
+  <data name="Vote_CountOne" xml:space="preserve"><value>{0} vote</value></data>
+  <data name="Vote_Count" xml:space="preserve"><value>{0} votes</value></data>
+  <data name="Vote_None" xml:space="preserve"><value>Pas encore de vote</value></data>
+  <data name="Vote_Stars" xml:space="preserve"><value>Étoiles</value></data>
+  <data name="Vote_StarOne" xml:space="preserve"><value>{0} étoile</value></data>
+  <data name="Vote_StarMany" xml:space="preserve"><value>{0} étoiles</value></data>
+  <data name="Vote_Who" xml:space="preserve"><value>Qui vote</value></data>
+  <data name="Vote_Anonymous" xml:space="preserve"><value>Anonyme</value></data>
+  <data name="Vote_Thanks" xml:space="preserve"><value>Merci, vote enregistré.</value></data>
+  <data name="Vote_Failed" xml:space="preserve"><value>Le vote n’a pas pu être enregistré.</value></data>
+  <data name="Articles_Label" xml:space="preserve"><value>Articles à commander</value></data>
+  <data name="Articles_Title" xml:space="preserve"><value>Produit</value></data>
+  <data name="Articles_Url" xml:space="preserve"><value>Lien du produit</value></data>
+  <data name="Articles_Quantity" xml:space="preserve"><value>Quantité</value></data>
+  <data name="Articles_QuantityShort" xml:space="preserve"><value>Qté</value></data>
+  <data name="Articles_Add" xml:space="preserve"><value>Ajouter un article</value></data>
+  <data name="Articles_Remove" xml:space="preserve"><value>Retirer cet article</value></data>
+  <data name="Articles_Count" xml:space="preserve"><value>{0} articles à commander</value></data>
+  <data name="Shopping_MenuArticles" xml:space="preserve"><value>Articles des menus</value></data>
+  <data name="Shopping_MenuArticlesHint" xml:space="preserve"><value>Afficher aussi les articles à commander pour les repas que couvrent ces courses.</value></data>
+  <data name="Shopping_MenuArticlesNone" xml:space="preserve"><value>Aucun repas de ces courses n’a d’article à commander.</value></data>
 </root>

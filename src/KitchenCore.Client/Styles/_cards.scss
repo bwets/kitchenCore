@@ -736,6 +736,17 @@
 
   &__flag { flex: none; display: inline-flex; color: var(--marker-delivery); }
 
+  // The dish's average stars, quietly: the list is where meals get compared.
+  &__rating {
+    flex: none;
+    color: var(--on-surface-variant);
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+
+    span { color: var(--tertiary); }
+  }
+
   // The planning highlight, as on the grid (SessionHighlight).
   &__cell.is-in-session { background: color-mix(in srgb, var(--marker-delivery) 7%, var(--surface-container-lowest)); }
   &__cell.is-undefined { box-shadow: inset 0 0 0 2px var(--error); }

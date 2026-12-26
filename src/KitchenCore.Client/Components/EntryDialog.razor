@@ -37,7 +37,7 @@
         </header>
 
         @* Reading a recipe with no links, the notes take the whole width. *@
-        <div class="entry-body @(!CanEdit && Target.Entry.Links.Count == 0 ? "entry-body--notes-only" : null)">
+        <div class="entry-body @(!CanEdit && Target.Entry.Links.Count == 0 && Target.Entry.Articles.Count == 0 && !CanVote ? "entry-body--notes-only" : null)">
             <div class="entry-body__main">
                 @if (CanEdit)
                 {
@@ -117,6 +117,38 @@
                             }
                         </ul>
                     }
+
+                    @if (Target?.Entry.Articles.Count > 0)
+                    {
+                        @* What to order for it: the shop's own product names, each a link. *@
+                        <section class="field" aria-label="@L["Articles_Label"]">
+                            <span class="field__label">@L["Articles_Label"]</span>
+                            <ul class="article-list">
+                                @foreach (var article in Target.Entry.Articles)
+                                {
+                                    <li class="article-list__item">
+                                        @if (IsWebLink(article.Url))
+                                        {
+                                            <a class="article-list__title" href="@article.Url" target="_blank" rel="noopener noreferrer" title="@article.Url">@article.Title</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="article-list__title">@article.Title</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(article.Quantity))
+                                        {
+                                            <span class="article-list__quantity" title="@L["Articles_Quantity"]">× @article.Quantity</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </section>
+                    }
+
+                    @if (CanVote)
+                    {
+                        <DishVote Title="@_title" Date="@Target!.Date" Slot="@Target.Slot" />
+                    }
                 }
                 else
                 {
@@ -129,6 +161,43 @@
                                   @oninput="e => _links = e.Value?.ToString() ?? string.Empty"></textarea>
                         <span class="field__hint">@L["Entry_LinksHint"]</span>
                     </label>
+
+                    <div class="field">
+                        <span class="field__label">@L["Articles_Label"]</span>
+                        @if (_articles.Count > 0)
+                        {
+                            <ul class="article-edit">
+                                @foreach (var article in _articles)
+                                {
+                                    var row = article;
+                                    <li class="article-edit__row" @key="row">
+                                        <input class="field__input article-edit__title"
+                                               aria-label="@L["Articles_Title"]"
+                                               placeholder="@L["Articles_Title"]"
+                                               value="@row.Title"
+                                               @oninput="e => row.Title = e.Value?.ToString() ?? string.Empty" />
+                                        <input class="field__input article-edit__quantity"
+                                               aria-label="@L["Articles_Quantity"]"
+                                               placeholder="@L["Articles_QuantityShort"]"
+                                               value="@row.Quantity"
+                                               @oninput="e => row.Quantity = e.Value?.ToString() ?? string.Empty" />
+                                        <button type="button" class="article-edit__remove"
+                                                aria-label="@L["Articles_Remove"]" title="@L["Articles_Remove"]"
+                                                @onclick="() => _articles.Remove(row)">×</button>
+                                        <input class="field__input article-edit__url"
+                                               type="url"
+                                               aria-label="@L["Articles_Url"]"
+                                               placeholder="https://..."
+                                               value="@row.Url"
+                                               @oninput="e => row.Url = e.Value?.ToString() ?? string.Empty" />
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        <button type="button" class="button article-edit__add" @onclick="() => _articles.Add(new ArticleRow())">
+                            @L["Articles_Add"]
+                        </button>
+                    </div>
                 }
             </div>
 
@@ -189,6 +258,15 @@
     private string _notes = string.Empty;
     private string _links = string.Empty;
     private HashSet<string> _eaters = new(StringComparer.OrdinalIgnoreCase);
+    private List<ArticleRow> _articles = [];
+
+    /// <summary>One article being edited: plain fields the inputs write straight into.</summary>
+    private sealed class ArticleRow
+    {
+        public string Title { get; set; } = string.Empty;
+        public string Url { get; set; } = string.Empty;
+        public string Quantity { get; set; } = string.Empty;
+    }
     private bool _eatingOut;
     private bool _split;
     private string? _error;
@@ -219,7 +297,14 @@
     /// no title yet -- only who is eating -- so the title alone cannot tell.
     /// </summary>
     private bool IsExisting => Target is { Entry: var e } &&
-        (e.Title.Length > 0 || e.Eaters.Count > 0 || e.InCart || e.EatingOut || !string.IsNullOrEmpty(e.Notes) || e.Links.Count > 0);
+        (e.Title.Length > 0 || e.Eaters.Count > 0 || e.InCart || e.EatingOut || !string.IsNullOrEmpty(e.Notes) || e.Links.Count > 0 || e.Articles.Count > 0);
+
+    /// <summary>
+    /// Stars, when reading a dish that has been served: today or before, and
+    /// with a name to vote for. Anyone may vote, whatever their role.
+    /// </summary>
+    private bool CanVote => !CanEdit && Target is not null && !string.IsNullOrWhiteSpace(_title) &&
+        Target.Date <= DateOnly.FromDateTime(DateTime.Now);
 
     /// <summary>
     /// A title, or at least who is eating: the dish can be decided later, and
@@ -267,6 +352,9 @@
             // read. Decided on opening, so the layout never jumps while typing.
             _split = CanEdit || !string.IsNullOrWhiteSpace(_notes);
             _links = Target is null ? string.Empty : string.Join('\n', Target.Entry.Links);
+            _articles = Target is null
+                ? []
+                : [.. Target.Entry.Articles.Select(a => new ArticleRow { Title = a.Title, Url = a.Url ?? string.Empty, Quantity = a.Quantity ?? string.Empty })];
         }
 
         if (Target is not null && _knownTitles.Count == 0)
@@ -347,6 +435,16 @@
                 .Concat(_eaters.Where(k => !People.Any(p => string.Equals(p.Key, k, StringComparison.OrdinalIgnoreCase))))],
             InCart = Target.Entry.InCart,
             EatingOut = _eatingOut,
+
+            // A row with no product name is a row nobody filled in.
+            Articles = [.. _articles
+                .Where(a => !string.IsNullOrWhiteSpace(a.Title))
+                .Select(a => new MenuArticle
+                {
+                    Title = a.Title.Trim(),
+                    Url = string.IsNullOrWhiteSpace(a.Url) ? null : a.Url.Trim(),
+                    Quantity = string.IsNullOrWhiteSpace(a.Quantity) ? null : a.Quantity.Trim(),
+                })],
         };
 
         var result = await Menu.UpsertAsync(Target.Date, Target.Slot, entry, Target.Index, Version);
@@ -408,6 +506,10 @@
     }
 
     private string Heading() => IsExisting ? L["Entry_Edit"] : L["Entry_New"];
+
+    /// <summary>Only http(s) becomes a link: the url came from a file anybody can edit.</summary>
+    private static bool IsWebLink(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     /// <summary>"youtube.com" for https://www.youtube.com/watch?v=…; the link itself when it does not parse.</summary>
     private static string Site(string link) =>

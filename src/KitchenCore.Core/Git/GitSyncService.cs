@@ -64,6 +64,35 @@ public sealed class GitSyncService(
     public SyncState State { get; private set; } = new();
 
     /// <summary>
+    /// Who the vote commits are by. Not a device, not a person: a vote must never
+    /// end up in a commit that names who cast it.
+    /// </summary>
+    public const string VotesAuthor = "KitchenCore votes";
+
+    /// <summary>Stands in the queue for a vote; never used as a name.</summary>
+    private const string AnonymousChange = "\0vote";
+
+    /// <summary>The votes file, relative to the data root, as git spells paths.</summary>
+    private string VotesPath => Path.GetRelativePath(paths.DataRoot, paths.VotesFile).Replace('\\', '/');
+
+    /// <summary>
+    /// Records that somebody voted, without saying who. Unlike <see cref="Notify"/>
+    /// it neither names anybody nor flushes anybody else's edits: votes are
+    /// committed on their own, under <see cref="VotesAuthor"/>, whoever else's
+    /// changes are waiting.
+    /// </summary>
+    public void NotifyAnonymous()
+    {
+        if (_pending.IsEmpty)
+        {
+            _firstChange = DateTimeOffset.UtcNow;
+        }
+
+        _pending.Enqueue(AnonymousChange);
+        State = State with { Pending = _pending.Count };
+    }
+
+    /// <summary>
     /// Records that a user changed something. Flushes at once if the user changed,
     /// so a commit never covers two people.
     /// </summary>
@@ -211,9 +240,17 @@ public sealed class GitSyncService(
     /// <summary>Commits whatever changed. True when nothing is left uncommitted.</summary>
     private async Task<bool> CommitAsync(string root, string user, CancellationToken cancellationToken)
     {
+        // The votes first, alone and under no one's name. Then everything else
+        // with the votes file excluded, so a vote cast while somebody was editing
+        // can never be swept into the commit that names them.
+        if (!await CommitVotesAsync(root, cancellationToken))
+        {
+            return false;
+        }
+
         // Scoped to the data folder: the repository may hold other things, and
         // this service has no business committing them.
-        var add = await runner.RunAsync(root, ["add", "--", "."], cancellationToken);
+        var add = await runner.RunAsync(root, ["add", "--", ".", $":(exclude){VotesPath}"], cancellationToken);
 
         if (!add.Ok)
         {
@@ -250,6 +287,64 @@ public sealed class GitSyncService(
         }
 
         logger.LogInformation("Committed menu changes by {User}.", user);
+        return true;
+    }
+
+    /// <summary>
+    /// Commits the votes file, if it changed, on its own: the path is given to
+    /// the commit, so nothing else staged can come along, and the author is
+    /// <see cref="VotesAuthor"/>. The log line names nobody either.
+    /// </summary>
+    private async Task<bool> CommitVotesAsync(string root, CancellationToken cancellationToken)
+    {
+        var path = VotesPath;
+
+        if (!File.Exists(paths.VotesFile))
+        {
+            // Never created, or deleted by hand; a tracked file that went is
+            // still a change to commit.
+            var tracked = await runner.RunAsync(root, ["ls-files", "--", path], cancellationToken);
+
+            if (!tracked.Ok || tracked.Output.Length == 0)
+            {
+                return true;
+            }
+        }
+
+        var add = await runner.RunAsync(root, ["add", "--", path], cancellationToken);
+
+        if (!add.Ok)
+        {
+            Fail("git add of the votes failed.", add.Message);
+            return false;
+        }
+
+        var staged = await runner.RunAsync(root, ["diff", "--cached", "--quiet", "--", path], cancellationToken);
+
+        if (staged.Ok)
+        {
+            return true;
+        }
+
+        var git = config.Current.Git;
+
+        var commit = await runner.RunAsync(root,
+        [
+            "-c", $"user.name={git.CommitterName}",
+            "-c", $"user.email={git.CommitterEmail}",
+            "commit",
+            "-m", "Dish votes",
+            "--author", $"{VotesAuthor} <{git.CommitterEmail}>",
+            "--", path,
+        ], cancellationToken);
+
+        if (!commit.Ok)
+        {
+            Fail("git commit of the votes failed.", commit.Message);
+            return false;
+        }
+
+        logger.LogInformation("Committed dish votes.");
         return true;
     }
 

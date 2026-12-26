@@ -237,7 +237,44 @@ public static class MenuYamlReader
             Eaters = Eaters(map.Get("who")),
             InCart = Flag(map.Get("inCart")),
             EatingOut = Flag(map.Get("eatingOut")),
+            Articles = Articles(map.Get("articles")),
         };
+    }
+
+    /// <summary>
+    /// <c>articles:</c> as the writer puts it -- a mapping per article -- or what a
+    /// person would type: a bare product name, a mapping without its url or
+    /// quantity. An article with no title is not an article and is dropped.
+    /// </summary>
+    private static List<MenuArticle> Articles(YamlTree? node)
+    {
+        var articles = new List<MenuArticle>();
+
+        if (node is not YamlTree.Sequence sequence)
+        {
+            return articles;
+        }
+
+        foreach (var item in sequence.Items)
+        {
+            switch (item)
+            {
+                case YamlTree.Scalar { Value: var bare } when !string.IsNullOrWhiteSpace(bare):
+                    articles.Add(new MenuArticle { Title = bare.Trim() });
+                    break;
+
+                case YamlTree.Mapping article when Text(article.Get("title")) is { } title && !string.IsNullOrWhiteSpace(title):
+                    articles.Add(new MenuArticle
+                    {
+                        Title = title.Trim(),
+                        Url = Text(article.Get("url"))?.Trim(),
+                        Quantity = Text(article.Get("quantity"))?.Trim(),
+                    });
+                    break;
+            }
+        }
+
+        return articles;
     }
 
     /// <summary>true / yes, as a person might write either.</summary>

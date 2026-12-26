@@ -629,3 +629,59 @@
   align-items: center;
   gap: $space-3;
 }
+
+// The menu's articles for the trip's meals, under the list: one group per meal,
+// its tick the meal's own "in the cart".
+.menu-articles {
+  display: grid;
+  gap: $space-2;
+  margin-top: $space-4;
+
+  &__heading {
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  &__meal {
+    display: grid;
+    gap: $space-2;
+    padding: $space-3;
+    border-left: 3px solid var(--slot-container, var(--outline-variant));
+    border-radius: $radius-md;
+    background: var(--surface-container-high);
+
+    &.is-done {
+      .menu-articles__dish { color: var(--on-surface-variant); text-decoration: line-through; }
+      .article-list { opacity: 0.6; }
+    }
+
+    .article-list { padding-left: 2.1rem; }
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: $space-3;
+  }
+
+  &__meal-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__when {
+    @include sentence-case;
+    color: var(--on-surface-variant);
+    font-size: 0.75rem;
+  }
+
+  &__dish {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+}

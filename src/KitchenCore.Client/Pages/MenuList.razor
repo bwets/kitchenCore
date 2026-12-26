@@ -150,6 +150,13 @@
                                                         }
                                                     </span>
                                                 }
+                                                @if (Votes.For(entry.Title) is { Count: > 0 } rating)
+                                                {
+                                                    <span class="list-grid__rating"
+                                                          title="@string.Format(L["Vote_Summary"], rating.Average.ToString("0.0"), rating.Count)">
+                                                        <span aria-hidden="true">★</span>@rating.Average.ToString("0.0")
+                                                    </span>
+                                                }
                                                 @if (entry.InCart)
                                                 {
                                                     <span class="list-grid__flag" title="@L["InCart_Label"]"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01" /></svg></span>
@@ -197,6 +204,9 @@
     private string Tooltip(MenuEntry entry) => entry.Eaters.Count == 0
         ? DisplayTitle(entry)
         : $"{DisplayTitle(entry)} · {string.Join(", ", entry.Eaters.Select(key => People.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Display ?? key))}";
+
+    /// <summary>Each dish's stars beside it: the list is where a season's meals are compared.</summary>
+    protected override bool ShowsRatings => true;
 
     private DateOnly _start;
     private bool _scrollPending;

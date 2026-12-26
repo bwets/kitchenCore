@@ -17,7 +17,7 @@ public static class MenuEndpoints
 
         // A range rather than a week, because every view wants a different span:
         // one day for the home card, seven for the week, a month for the list.
-        menu.MapGet("/range", (MenuStore store, DateOnly from, DateOnly to) =>
+        menu.MapGet("/range", (MenuStore store, VoteStore votes, DateOnly from, DateOnly to) =>
         {
             if (to < from)
             {
@@ -31,7 +31,11 @@ public static class MenuEndpoints
                 return Results.BadRequest(new { error = "That range is too long; ask for at most 400 days." });
             }
 
-            return Results.Ok(store.LoadRange(from, to));
+            // A hand-edited votes file is reported where every other file problem is.
+            var range = store.LoadRange(from, to);
+            var voteIssues = votes.Issues();
+
+            return Results.Ok(voteIssues.Count == 0 ? range : range with { Issues = [.. range.Issues, .. voteIssues] });
         }).RequireRole(Section.Menu, SectionRole.Viewer);
 
         menu.MapGet("/titles", (MenuStore store) => Results.Ok(store.KnownTitles()))
@@ -47,7 +51,7 @@ public static class MenuEndpoints
             var result = await store.UpsertAsync(
                 request.Date,
                 request.Slot,
-                request.Entry,
+                Normalize(request.Entry),
                 request.EntryIndex,
                 IfMatch(http),
                 http.RequestAborted);
@@ -151,6 +155,8 @@ public static class MenuEndpoints
             return Results.Ok(preview);
         }).RequireRole(Section.Menu, SectionRole.Editor);
 
+        MapVotes(menu);
+
         // Undated requests: "someone would like lasagne, no particular day".
         var backlog = app.MapGroup("/api/menu/requests");
 
@@ -253,6 +259,69 @@ public static class MenuEndpoints
 
         return app;
     }
+
+    /// <summary>
+    /// 1 to 5 stars per dish. Any approved device may vote, viewers included, as
+    /// often as it likes: anonymity matters more here than a tamper-proof count.
+    ///
+    /// Nothing about the device is used past the role check -- not stored, not
+    /// logged, not in the commit, which <see cref="GitSyncService.NotifyAnonymous"/>
+    /// makes under a neutral name. Who voted is only what the voter chose to say.
+    /// </summary>
+    private static void MapVotes(RouteGroupBuilder menu)
+    {
+        menu.MapGet("/votes", (VoteStore votes, string? title) => Results.Ok(votes.Ratings(title)))
+            .RequireRole(Section.Menu, SectionRole.Viewer);
+
+        menu.MapPost("/votes", async (
+            VoteStore votes,
+            GitSyncService sync,
+            TimeProvider time,
+            NewVote request,
+            CancellationToken cancellationToken) =>
+        {
+            var (vote, error) = votes.Validate(request);
+
+            if (vote is null)
+            {
+                return Results.BadRequest(new { error });
+            }
+
+            var result = await votes.AddAsync(vote, DateOnly.FromDateTime(time.GetLocalNow().DateTime), cancellationToken);
+
+            if (!result.Success)
+            {
+                return Results.Problem(
+                    title: "The vote could not be saved.",
+                    detail: result.Error,
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            sync.NotifyAnonymous();
+            return Results.Ok(votes.Ratings(vote.Title).FirstOrDefault());
+        }).RequireRole(Section.Menu, SectionRole.Viewer);
+    }
+
+    /// <summary>
+    /// What a client may leave out or send loosely: a null list, an article with
+    /// no title. The writer would skip the latter; the former would not reach it.
+    /// </summary>
+    private static MenuEntry Normalize(MenuEntry entry) => entry with
+    {
+        Links = entry.Links ?? [],
+        Eaters = entry.Eaters ?? [],
+        Articles =
+        [
+            .. (entry.Articles ?? [])
+                .Where(a => a is not null && !string.IsNullOrWhiteSpace(a.Title))
+                .Select(a => new MenuArticle
+                {
+                    Title = a.Title.Trim(),
+                    Url = string.IsNullOrWhiteSpace(a.Url) ? null : a.Url.Trim(),
+                    Quantity = string.IsNullOrWhiteSpace(a.Quantity) ? null : a.Quantity.Trim(),
+                }),
+        ],
+    };
 
     /// <summary>
     /// Tells the sync service who to name in the commit. Each commit carries one

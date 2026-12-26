@@ -481,7 +481,8 @@ public sealed class MenuStore(KitchenPaths paths, AppConfigLoader config, Reques
     /// <summary>Cheap comparable form of a day, to spot which dates a plan changed.</summary>
     private static string Describe(MenuDayRecord day) =>
         string.Join('|', day.Slots.Select(s =>
-            $"{s.Slot}:{s.Entry.Title}:{s.Entry.Notes}:{s.Entry.Status}:{string.Join(',', s.Entry.Eaters)}:{s.Entry.InCart}:{s.Entry.EatingOut}"));
+            $"{s.Slot}:{s.Entry.Title}:{s.Entry.Notes}:{s.Entry.Status}:{string.Join(',', s.Entry.Eaters)}:{s.Entry.InCart}:{s.Entry.EatingOut}:" +
+            string.Join(',', s.Entry.Articles.Select(a => $"{a.Title}|{a.Url}|{a.Quantity}"))));
 
     private async Task<MenuWriteResult> MutateAsync(
         DateOnly date,

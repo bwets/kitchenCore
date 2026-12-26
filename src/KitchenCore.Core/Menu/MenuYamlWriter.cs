@@ -167,6 +167,42 @@ public sealed class MenuYamlWriter(IReadOnlyList<SlotDefinition> slots)
             emitter.Emit(new SequenceEnd());
         }
 
+        var articles = entry.Articles.Where(a => !string.IsNullOrWhiteSpace(a.Title)).ToList();
+
+        if (articles.Count > 0)
+        {
+            // A mapping per article, keys always in the same order, and only the
+            // ones that are set: a product found without a link is still worth
+            // writing down.
+            emitter.Emit(Key("articles"));
+            emitter.Emit(new SequenceStart(null, null, true, SequenceStyle.Block));
+
+            foreach (var article in articles)
+            {
+                emitter.Emit(new MappingStart(null, null, true, MappingStyle.Block));
+                emitter.Emit(Key("title"));
+                emitter.Emit(Value(article.Title.Trim()));
+
+                if (!string.IsNullOrWhiteSpace(article.Url))
+                {
+                    emitter.Emit(Key("url"));
+                    emitter.Emit(Value(article.Url.Trim()));
+                }
+
+                if (!string.IsNullOrWhiteSpace(article.Quantity))
+                {
+                    // Quoted: "1" is a quantity as text, and a YAML number would
+                    // read back to some other tool as an integer.
+                    emitter.Emit(Key("quantity"));
+                    emitter.Emit(new Scalar(null, null, article.Quantity.Trim(), ScalarStyle.DoubleQuoted, false, true));
+                }
+
+                emitter.Emit(new MappingEnd());
+            }
+
+            emitter.Emit(new SequenceEnd());
+        }
+
         emitter.Emit(new MappingEnd());
     }
 

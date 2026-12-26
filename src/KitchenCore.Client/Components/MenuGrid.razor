@@ -154,7 +154,7 @@
                             @oncontextmenu:preventDefault="Editable">
                         <span class="menu-entry__title @(string.IsNullOrWhiteSpace(entry.Title) ? "is-untitled" : null)">@DisplayTitle(entry)</span>
 
-                        @if (!string.IsNullOrWhiteSpace(entry.Notes) || entry.Links.Count > 0)
+                        @if (!string.IsNullOrWhiteSpace(entry.Notes) || entry.Links.Count > 0 || entry.Articles.Count > 0)
                         {
                             <span class="menu-entry__hints">
                                 @if (!string.IsNullOrWhiteSpace(entry.Notes))
@@ -169,6 +169,15 @@
                                     <span class="menu-entry__hint">
                                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
                                         @L["Grid_Link"]
+                                    </span>
+                                }
+                                @if (entry.Articles.Count > 0)
+                                {
+                                    @* How many products to order for it; the list is in the details. *@
+                                    <span class="menu-entry__hint" title="@string.Format(L["Articles_Count"], entry.Articles.Count)">
+                                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2" /></svg>
+                                        @entry.Articles.Count
+                                        <span class="visually-hidden">@L["Articles_Label"]</span>
                                     </span>
                                 }
                             </span>

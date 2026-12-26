@@ -30,6 +30,28 @@ public sealed record MenuEntry
 
     /// <summary>Eaten out -- restaurant, friends, school -- so nothing to cook or buy. Stored as <c>eatingOut: true</c>.</summary>
     public bool EatingOut { get; init; }
+
+    /// <summary>
+    /// The exact shop products to order for it, written by whoever planned the
+    /// meal. Stored as <c>articles:</c>, omitted when empty.
+    /// </summary>
+    public IReadOnlyList<MenuArticle> Articles { get; init; } = [];
+}
+
+/// <summary>
+/// One product to order for a meal: what it is called in the shop, where to find
+/// it, and how many. Only the title is required -- a hand-written list may be
+/// just names.
+/// </summary>
+public sealed record MenuArticle
+{
+    public required string Title { get; init; }
+
+    /// <summary>The product page, so ordering it is one tap.</summary>
+    public string? Url { get; init; }
+
+    /// <summary>Free text: "1", "2 x 250 g", "un sachet".</summary>
+    public string? Quantity { get; init; }
 }
 
 /// <summary>

@@ -229,4 +229,27 @@
   <data name="Entry_Untitled" xml:space="preserve"><value>To decide</value></data>
   <data name="EatingOut_Label" xml:space="preserve"><value>Eating out</value></data>
   <data name="EatingOut_Hint" xml:space="preserve"><value>Eaten out: nothing to cook or buy.</value></data>
+  <data name="Vote_Label" xml:space="preserve"><value>Your rating</value></data>
+  <data name="Vote_Summary" xml:space="preserve"><value>Average {0} out of 5, from {1} votes</value></data>
+  <data name="Vote_CountOne" xml:space="preserve"><value>{0} vote</value></data>
+  <data name="Vote_Count" xml:space="preserve"><value>{0} votes</value></data>
+  <data name="Vote_None" xml:space="preserve"><value>No votes yet</value></data>
+  <data name="Vote_Stars" xml:space="preserve"><value>Stars</value></data>
+  <data name="Vote_StarOne" xml:space="preserve"><value>{0} star</value></data>
+  <data name="Vote_StarMany" xml:space="preserve"><value>{0} stars</value></data>
+  <data name="Vote_Who" xml:space="preserve"><value>Who is voting</value></data>
+  <data name="Vote_Anonymous" xml:space="preserve"><value>Anonymous</value></data>
+  <data name="Vote_Thanks" xml:space="preserve"><value>Thanks, vote counted.</value></data>
+  <data name="Vote_Failed" xml:space="preserve"><value>The vote could not be saved.</value></data>
+  <data name="Articles_Label" xml:space="preserve"><value>Articles to order</value></data>
+  <data name="Articles_Title" xml:space="preserve"><value>Product</value></data>
+  <data name="Articles_Url" xml:space="preserve"><value>Product link</value></data>
+  <data name="Articles_Quantity" xml:space="preserve"><value>Quantity</value></data>
+  <data name="Articles_QuantityShort" xml:space="preserve"><value>Qty</value></data>
+  <data name="Articles_Add" xml:space="preserve"><value>Add an article</value></data>
+  <data name="Articles_Remove" xml:space="preserve"><value>Remove this article</value></data>
+  <data name="Articles_Count" xml:space="preserve"><value>{0} articles to order</value></data>
+  <data name="Shopping_MenuArticles" xml:space="preserve"><value>Menu articles</value></data>
+  <data name="Shopping_MenuArticlesHint" xml:space="preserve"><value>Also show the articles to order for the meals this trip covers.</value></data>
+  <data name="Shopping_MenuArticlesNone" xml:space="preserve"><value>No meal of this trip has articles to order.</value></data>
 </root>

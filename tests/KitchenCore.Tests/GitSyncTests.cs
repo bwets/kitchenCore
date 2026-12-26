@@ -134,6 +134,95 @@ public sealed class GitSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_vote_is_committed_on_its_own_under_no_ones_name()
+    {
+        var sync = await ArrangeAsync();
+
+        sync.Notify("Papa");
+        await sync.SyncOnceAsync(CancellationToken.None);
+
+        // Emma edits the menu and, in the same debounce window, somebody votes.
+        await File.WriteAllTextAsync(
+            Path.Combine(DataRoot, "menu", "2026.yaml"),
+            "year: 2026\ndays:\n  2026-01-01:\n    lunch:\n      title: crêpes\n",
+            CancellationToken.None);
+        sync.Notify("Emma");
+
+        await File.WriteAllTextAsync(
+            Path.Combine(DataRoot, "menu", "votes.yaml"),
+            "votes:\n  - dish: galette\n    stars: 5\n    at: 2026-01-01\n",
+            CancellationToken.None);
+        sync.NotifyAnonymous();
+
+        await sync.SyncOnceAsync(CancellationToken.None);
+        Assert.Null(sync.State.LastError);
+
+        // Two commits, newest first: Emma's without the vote, and before it the
+        // vote's, without Emma.
+        Assert.Equal(
+            [
+                "Emma|Menu changes by Emma|menu/2026.yaml",
+                $"{GitSyncService.VotesAuthor}|Dish votes|menu/votes.yaml",
+            ],
+            await CommitsAsync(2));
+
+        // Pushed like anything else.
+        Assert.Contains("Dish votes", await RemoteLogAsync());
+    }
+
+    [Fact]
+    public async Task A_vote_alone_names_nobody_even_on_the_very_first_commit()
+    {
+        var sync = await ArrangeAsync();
+
+        await File.WriteAllTextAsync(
+            Path.Combine(DataRoot, "menu", "votes.yaml"),
+            "votes:\n  - dish: galette\n    stars: 4\n    at: 2026-01-01\n",
+            CancellationToken.None);
+        sync.NotifyAnonymous();
+
+        await sync.SyncOnceAsync(CancellationToken.None);
+        Assert.Null(sync.State.LastError);
+
+        var commits = await CommitsAsync(2);
+
+        // The menu file that was already lying there goes in a commit of its own,
+        // and the vote's commit carries only the vote.
+        Assert.Contains($"{GitSyncService.VotesAuthor}|Dish votes|menu/votes.yaml", commits);
+        Assert.DoesNotContain(commits, c => c.Contains("votes.yaml", StringComparison.Ordinal) && !c.StartsWith(GitSyncService.VotesAuthor, StringComparison.Ordinal));
+
+        // A later vote by itself is one more neutral commit, nothing else.
+        await File.AppendAllTextAsync(
+            Path.Combine(DataRoot, "menu", "votes.yaml"),
+            "  - dish: galette\n    stars: 2\n    at: 2026-01-02\n",
+            CancellationToken.None);
+        sync.Notify("Papa");
+        sync.NotifyAnonymous();
+        await sync.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal($"{GitSyncService.VotesAuthor}|Dish votes|menu/votes.yaml", (await CommitsAsync(1)).Single());
+
+        var committer = await _runner.RunAsync(DataRoot, ["log", "-1", "--format=%cn %ce %an %ae"], CancellationToken.None);
+        Assert.DoesNotContain("Papa", committer.Output);
+    }
+
+    /// <summary>The last commits, newest first, as "author|subject|files".</summary>
+    private async Task<List<string>> CommitsAsync(int count)
+    {
+        var commits = new List<string>();
+
+        for (var i = 0; i < count; i++)
+        {
+            var log = await _runner.RunAsync(
+                DataRoot, ["show", $"HEAD~{i}", "--name-only", "--format=%an|%s"], CancellationToken.None);
+            var lines = log.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            commits.Add($"{lines[0]}|{string.Join(',', lines.Skip(1))}");
+        }
+
+        return commits;
+    }
+
+    [Fact]
     public void A_token_is_handed_to_git_and_an_ssh_github_remote_goes_over_https()
     {
         Environment.SetEnvironmentVariable("KITCHENCORE_GIT__TOKEN", "ghp_secret");

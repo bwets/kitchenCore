@@ -57,6 +57,44 @@ public static class ShoppingEndpoints
         session.MapGet("/", (ShoppingStore store, DateOnly week) => Results.Ok(store.Session(week)))
             .RequireRole(Section.Shopping, SectionRole.Viewer);
 
+        // The articles to order for the meals this trip covers, grouped per meal.
+        // They live on the meals; this only reads them through the trip's span.
+        session.MapGet("/menu-articles", (ShoppingMenuArticlesView view, DateOnly week) => Results.Ok(view.For(week)))
+            .RequireRole(Section.Shopping, SectionRole.Viewer);
+
+        // A meal's group ticked off: its ingredients are in the cart. The meal's
+        // own inCart flag, so the menu grid shows the same tick.
+        session.MapPost("/menu-articles/in-cart", async (
+            ShoppingMenuArticlesView view,
+            GitSyncService sync,
+            DeviceContext devices,
+            DateOnly week,
+            ShoppingMealInCart change,
+            CancellationToken cancellationToken) =>
+        {
+            var (refusal, write) = await view.SetInCartAsync(week, change, cancellationToken);
+
+            if (refusal == ShoppingRefusal.NotFound)
+            {
+                return Results.NotFound(new { error = "That meal is no longer there." });
+            }
+
+            if (write is { Success: false })
+            {
+                return Results.Problem(
+                    title: "The menu could not be saved.",
+                    detail: write.Error,
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            if (write is not null)
+            {
+                sync.Notify(devices.Current.Name);
+            }
+
+            return Results.Ok(view.For(week));
+        }).RequireRole(Section.Shopping, SectionRole.Editor);
+
         // What was on earlier lists, for the add box.
         session.MapGet("/suggestions", (ShoppingStore store, DateOnly week) => Results.Ok(store.Suggestions(week)))
             .RequireRole(Section.Shopping, SectionRole.Requestor);

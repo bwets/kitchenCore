@@ -24,9 +24,22 @@ days:
         Sortir la viande le matin.
       links:
         - https://example.com/pesto
+      articles:                  # what to order for it; omitted when empty
+        - title: Pavés de saumon d'Ecosse x2 250g
+          url: https://auchan.lu/saumon-truite/17068-...html
+          quantity: "1"          # free text, always written quoted
+        - Citron                 # a bare line is a title alone (url/quantity optional)
     dinner:
       title: Tartiflette
 ```
+
+Articles belong to the dish: they move and copy with it, survive every other
+operation (shift, default eaters, month split), and are set through the ordinary
+`PUT /api/menu/entry` (the entry body carries `articles`). The weekly shopping
+list shows them per meal for the meals its trip covers (`CoversFrom..CoversTo`),
+read through `GET /api/shopping/sessions/{week}/menu-articles`; the group's tick
+is the meal's own `inCart`, set through `.../menu-articles/in-cart`. Nothing is
+copied onto the list.
 
 A slot holding more than one entry is written as a sequence and flagged in the
 UI. The reader also tolerates a literally repeated key, which is what a person
@@ -41,6 +54,29 @@ hand-editing the file would produce:
 
 Undated "any day" requests live in `data/menu/requests.yaml` as a plain
 sequence, addressed by ordinal and guarded by title.
+
+Dish votes live in `data/menu/votes.yaml`, a plain sequence created by the first
+vote:
+
+```yaml
+votes:
+  - dish: Saumon poêlé, brocoli vapeur, quinoa   # the title as voted
+    stars: 4                                     # 1-5
+    by: G            # a configured person; absent = anonymous
+    meal: 2026-12-30 # the dated meal it was given from, optional
+    slot: lunch      # optional
+    at: 2026-12-30   # the day only, never a time (a time helps de-anonymise)
+```
+
+Ratings group by `DishTitles.Key` (= `ShoppingTitles.Key`), so a dish served on
+several dates shares one rating. Any approved device votes, viewers included, as
+often as it likes. **The device is never recorded**: not in the file, not in a log
+line, not in git -- `GitSyncService` commits `menu/votes.yaml` on its own first
+(`git commit -- menu/votes.yaml`, author "KitchenCore votes", via
+`NotifyAnonymous()`), and excludes it from the `git add` of the device-named
+commit, so a vote can never be squashed into a commit carrying a name. A vote
+that makes no sense when hand-edited is a DataIssue, left out of the ratings, and
+kept on the next write; a file that does not parse is never written over.
 
 Shopping is one session per week, keyed by the week's first day, one file per
 month of the week's first day (`data/shopping/2026/2026-10.yaml`); an old year file

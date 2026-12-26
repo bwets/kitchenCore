@@ -1,0 +1,378 @@
+using System.Globalization;
+using KitchenCore.Core.Config;
+using KitchenCore.Shared;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+
+namespace KitchenCore.Core.Menu;
+
+/// <summary>
+/// One vote as it sits in the file. Every field is kept as the text it was
+/// written as, so a hand-edited vote that does not make sense -- seven stars, no
+/// dish -- is reported and left out of the ratings, but survives the next write
+/// instead of quietly disappearing.
+/// </summary>
+public sealed record VoteRecord
+{
+    public string? Dish { get; init; }
+
+    public string? Stars { get; init; }
+
+    public string? By { get; init; }
+
+    /// <summary>yyyy-MM-dd: the dated meal the vote was given from.</summary>
+    public string? Meal { get; init; }
+
+    public string? Slot { get; init; }
+
+    /// <summary>yyyy-MM-dd: the day of the vote. No time, on purpose: a time would help tell who voted.</summary>
+    public string? At { get; init; }
+}
+
+/// <summary>Outcome of adding a vote.</summary>
+public sealed record VoteWriteResult(bool Success, string? Error = null);
+
+/// <summary>
+/// The dish votes, in <c>data/menu/votes.yaml</c>: a plain sequence, created by the
+/// first vote.
+///
+/// <code>
+/// votes:
+///   - dish: Saumon poêlé, brocoli vapeur, quinoa
+///     stars: 4
+///     by: G            # absent = anonymous
+///     meal: 2026-12-30 # optional
+///     slot: lunch      # optional
+///     at: 2026-12-30
+/// </code>
+///
+/// Anonymity is the point. Nothing here knows which device voted: the endpoint
+/// does not pass it, the file has no field for it, and git commits this file on
+/// its own under a neutral name (see <see cref="Git.GitSyncService"/>). Votes
+/// are grouped per dish by <see cref="DishTitles.Key"/>, so the same dish served
+/// on several dates shares one rating.
+/// </summary>
+public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
+{
+    public const int MaxTitleLength = 200;
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>What was read, what was wrong, and whether writing it back would lose anything.</summary>
+    private sealed record VoteFile(List<VoteRecord> Votes, List<DataIssue> Issues, bool Writable);
+
+    /// <summary>
+    /// Checks a vote and puts it in canonical form: title trimmed, the person's
+    /// key as config spells it. Null and the reason when it cannot be taken.
+    /// </summary>
+    public (NewVote? Vote, string? Error) Validate(NewVote vote)
+    {
+        var title = vote.Title?.Trim() ?? string.Empty;
+
+        if (title.Length == 0)
+        {
+            return (null, "A dish title is required.");
+        }
+
+        if (title.Length > MaxTitleLength)
+        {
+            return (null, $"The dish title is longer than {MaxTitleLength} characters.");
+        }
+
+        if (vote.Stars is < 1 or > 5)
+        {
+            return (null, "Stars must be between 1 and 5.");
+        }
+
+        string? by = null;
+
+        if (!string.IsNullOrWhiteSpace(vote.By))
+        {
+            by = config.Current.People
+                .FirstOrDefault(p => string.Equals(p.Key, vote.By.Trim(), StringComparison.OrdinalIgnoreCase))?.Key;
+
+            if (by is null)
+            {
+                return (null, "'by' must be one of the configured people, or left out for an anonymous vote.");
+            }
+        }
+
+        var slot = string.IsNullOrWhiteSpace(vote.Slot) ? null : vote.Slot.Trim();
+
+        if (slot is { Length: > 40 })
+        {
+            return (null, "That is not a slot.");
+        }
+
+        return (vote with { Title = title, By = by, Slot = slot }, null);
+    }
+
+    /// <summary>Appends a vote already through <see cref="Validate"/>, dated <paramref name="today"/>.</summary>
+    public async Task<VoteWriteResult> AddAsync(NewVote vote, DateOnly today, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+
+        try
+        {
+            var file = Load();
+
+            if (!file.Writable)
+            {
+                // Rewriting a file that did not read would lose whatever is in it.
+                return new VoteWriteResult(false, "votes.yaml could not be read, so no vote can be added until it is fixed.");
+            }
+
+            file.Votes.Add(new VoteRecord
+            {
+                Dish = vote.Title,
+                Stars = vote.Stars.ToString(CultureInfo.InvariantCulture),
+                By = vote.By,
+                Meal = vote.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Slot = vote.Slot,
+                At = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            });
+
+            Directory.CreateDirectory(paths.MenuRoot);
+
+            var temp = paths.VotesFile + ".tmp";
+            await File.WriteAllTextAsync(temp, Write(file.Votes), cancellationToken);
+            File.Move(temp, paths.VotesFile, overwrite: true);
+
+            return new VoteWriteResult(true);
+        }
+        catch (IOException ex)
+        {
+            return new VoteWriteResult(false, ex.Message);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Every vote as stored, valid or not. For tests and for anyone curious.</summary>
+    public IReadOnlyList<VoteRecord> Records() => Load().Votes;
+
+    /// <summary>Anything wrong with the file, for the menu's issue list.</summary>
+    public IReadOnlyList<DataIssue> Issues() => Load().Issues;
+
+    /// <summary>One rating per dish; or only the dish matching <paramref name="title"/>, loosely.</summary>
+    public IReadOnlyList<DishRating> Ratings(string? title = null)
+    {
+        var only = string.IsNullOrWhiteSpace(title) ? null : DishTitles.Key(title);
+        var people = config.Current.People;
+
+        var valid = Load().Votes
+            .Select((record, order) => (Record: record, Order: order, Vote: Parse(record)))
+            .Where(v => v.Vote is not null)
+            .Select(v => (v.Record, v.Order, Vote: v.Vote!.Value))
+            .Where(v => only is null || v.Vote.Key == only);
+
+        return
+        [
+            .. valid
+                .GroupBy(v => v.Vote.Key)
+                .Select(group =>
+                {
+                    var votes = group.ToList();
+
+                    // The latest vote names the dish: the most recent spelling of it.
+                    var latest = votes.OrderBy(v => v.Vote.At ?? DateOnly.MinValue).ThenBy(v => v.Order).Last();
+
+                    var byPerson = votes
+                        .Where(v => v.Vote.By is not null)
+                        .GroupBy(v => PersonKey(people, v.Vote.By!), StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => Tally(g.Select(v => v.Vote.Stars)), StringComparer.OrdinalIgnoreCase);
+
+                    return new DishRating
+                    {
+                        Title = latest.Vote.Dish,
+                        Key = group.Key,
+                        Count = votes.Count,
+                        Average = Tally(votes.Select(v => v.Vote.Stars)).Average,
+                        ByPerson = byPerson,
+                        Anonymous = Tally(votes.Where(v => v.Vote.By is null).Select(v => v.Vote.Stars)),
+                        LastVote = votes.Max(v => v.Vote.At),
+                    };
+                })
+                .OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase),
+        ];
+    }
+
+    private readonly record struct ParsedVote(string Dish, string Key, int Stars, string? By, DateOnly? At);
+
+    /// <summary>A vote that counts, or null: it needs a dish and 1 to 5 stars.</summary>
+    private static ParsedVote? Parse(VoteRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.Dish) ||
+            !int.TryParse(record.Stars, NumberStyles.Integer, CultureInfo.InvariantCulture, out var stars) ||
+            stars is < 1 or > 5)
+        {
+            return null;
+        }
+
+        var dish = record.Dish.Trim();
+
+        return new ParsedVote(
+            dish,
+            DishTitles.Key(dish),
+            stars,
+            string.IsNullOrWhiteSpace(record.By) ? null : record.By.Trim(),
+            Date(record.At));
+    }
+
+    private static string PersonKey(IReadOnlyList<PersonDefinition> people, string by) =>
+        people.FirstOrDefault(p => string.Equals(p.Key, by, StringComparison.OrdinalIgnoreCase))?.Key ?? by;
+
+    private static VoteTally Tally(IEnumerable<int> stars)
+    {
+        var list = stars.ToList();
+
+        return list.Count == 0
+            ? new VoteTally()
+            : new VoteTally { Count = list.Count, Average = Math.Round(list.Average(), 2) };
+    }
+
+    private static DateOnly? Date(string? text) =>
+        DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+    /// <summary>
+    /// Reads the file the forgiving way, like the menu: anything odd is an issue,
+    /// never an exception. Only a file that does not parse, or is not shaped like
+    /// <c>votes:</c> plus a sequence, is left unwritable.
+    /// </summary>
+    private VoteFile Load()
+    {
+        const string name = "votes.yaml";
+        var votes = new List<VoteRecord>();
+        var issues = new List<DataIssue>();
+
+        if (!File.Exists(paths.VotesFile))
+        {
+            return new VoteFile(votes, issues, Writable: true);
+        }
+
+        YamlTree? root;
+
+        try
+        {
+            root = YamlTree.Parse(File.ReadAllText(paths.VotesFile));
+        }
+        catch (Exception ex) when (ex is YamlException or IOException or InvalidOperationException)
+        {
+            issues.Add(new DataIssue { Message = $"The votes could not be read: {ex.Message}", File = name });
+            return new VoteFile(votes, issues, Writable: false);
+        }
+
+        if (root is null)
+        {
+            return new VoteFile(votes, issues, Writable: true);
+        }
+
+        if (root is not YamlTree.Mapping map ||
+            map.Get("votes") is not { } node ||
+            (node is not YamlTree.Sequence && node is not YamlTree.Scalar { Value.Length: 0 }))
+        {
+            issues.Add(new DataIssue { Message = "votes.yaml should hold 'votes:' and a list; no vote was read from it.", File = name });
+            return new VoteFile(votes, issues, Writable: false);
+        }
+
+        var items = node is YamlTree.Sequence sequence ? sequence.Items : [];
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var record = items[i] switch
+            {
+                YamlTree.Mapping vote => new VoteRecord
+                {
+                    Dish = Text(vote.Get("dish")),
+                    Stars = Text(vote.Get("stars")),
+                    By = Text(vote.Get("by")),
+                    Meal = Text(vote.Get("meal")),
+                    Slot = Text(vote.Get("slot")),
+                    At = Text(vote.Get("at")),
+                },
+
+                // A bare line is most likely a dish somebody meant to vote for;
+                // kept as one, so the next write does not drop it.
+                YamlTree.Scalar { Value.Length: > 0 } bare => new VoteRecord { Dish = bare.Value },
+                _ => null,
+            };
+
+            if (record is null)
+            {
+                continue;
+            }
+
+            if (Parse(record) is null)
+            {
+                issues.Add(new DataIssue
+                {
+                    Message = $"Vote {i + 1} in votes.yaml needs a dish and 1 to 5 stars, so it was not counted.",
+                    File = name,
+                });
+            }
+            else if (record.At is not null && Date(record.At) is null)
+            {
+                issues.Add(new DataIssue { Message = $"Vote {i + 1} in votes.yaml has a date that is not yyyy-MM-dd.", File = name });
+            }
+
+            votes.Add(record);
+        }
+
+        return new VoteFile(votes, issues, Writable: true);
+    }
+
+    private static string? Text(YamlTree? node) =>
+        node is YamlTree.Scalar { Value.Length: > 0 } scalar ? scalar.Value : null;
+
+    /// <summary>Keys in one fixed order and only those that are set, so a diff shows exactly the new vote.</summary>
+    private static string Write(IReadOnlyList<VoteRecord> votes)
+    {
+        var output = new StringWriter { NewLine = "\n" };
+        var emitter = new Emitter(output, new EmitterSettings().WithBestIndent(2).WithIndentedSequences());
+
+        emitter.Emit(new StreamStart());
+        emitter.Emit(new DocumentStart(null, null, isImplicit: true));
+        emitter.Emit(new MappingStart(null, null, true, MappingStyle.Block));
+        emitter.Emit(Plain("votes"));
+        emitter.Emit(new SequenceStart(null, null, true, SequenceStyle.Block));
+
+        foreach (var vote in votes)
+        {
+            emitter.Emit(new MappingStart(null, null, true, MappingStyle.Block));
+            Field(emitter, "dish", vote.Dish, plain: false);
+            Field(emitter, "stars", vote.Stars, plain: int.TryParse(vote.Stars, out _));
+            Field(emitter, "by", vote.By, plain: false);
+            Field(emitter, "meal", vote.Meal, plain: Date(vote.Meal) is not null);
+            Field(emitter, "slot", vote.Slot, plain: false);
+            Field(emitter, "at", vote.At, plain: Date(vote.At) is not null);
+            emitter.Emit(new MappingEnd());
+        }
+
+        emitter.Emit(new SequenceEnd());
+        emitter.Emit(new MappingEnd());
+        emitter.Emit(new DocumentEnd(isImplicit: true));
+        emitter.Emit(new StreamEnd());
+
+        return output.ToString();
+
+        static void Field(Emitter emitter, string key, string? value, bool plain)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            emitter.Emit(Plain(key));
+
+            // Numbers and dates plain, as a person would write them; text lets the
+            // emitter quote whatever needs quoting.
+            emitter.Emit(new YamlDotNet.Core.Events.Scalar(null, null, value, plain ? ScalarStyle.Plain : ScalarStyle.Any, true, false));
+        }
+    }
+
+    private static YamlDotNet.Core.Events.Scalar Plain(string value) => new(null, null, value, ScalarStyle.Plain, true, false);
+}

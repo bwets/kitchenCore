@@ -30,6 +30,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
     [Inject] protected IJSRuntime JS { get; set; } = default!;
     [Inject] protected NavigationManager Navigation { get; set; } = default!;
     [Inject] protected IStringLocalizer<Strings> L { get; set; } = default!;
+    [Inject] protected VoteClient Votes { get; set; } = default!;
 
     protected MenuRangeResponse? Range { get; set; }
     protected IReadOnlyList<SlotDefinition> AllSlots { get; private set; } = [];
@@ -106,6 +107,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         await Drag.AttachAsync();
 
         Mode.Changed += OnModeChanged;
+        Votes.Changed += OnVotesChanged;
 
         var status = await Status.GetAsync();
         AllSlots = status.Slots;
@@ -183,9 +185,26 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         Loading = false;
         StateHasChanged();
 
+        if (ShowsRatings)
+        {
+            // Votes from other devices arrive with every refresh, like edits do.
+            await Votes.LoadAsync(refresh: true);
+        }
+
         if (!quiet)
         {
             await ApplyDefaultsIfNeededAsync();
+        }
+    }
+
+    /// <summary>The view shows each dish's stars, so keeps the ratings loaded.</summary>
+    protected virtual bool ShowsRatings => false;
+
+    private void OnVotesChanged()
+    {
+        if (ShowsRatings)
+        {
+            InvokeAsync(StateHasChanged);
         }
     }
 
@@ -486,6 +505,7 @@ public abstract class MenuViewBase : ComponentBase, IAsyncDisposable
         Drag.Dropped -= OnDroppedAsync;
         Drag.RequestDropped -= OnRequestDroppedAsync;
         Mode.Changed -= OnModeChanged;
+        Votes.Changed -= OnVotesChanged;
 
         if (_autoRefresh is not null)
         {

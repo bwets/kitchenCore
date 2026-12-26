@@ -269,8 +269,11 @@
     align-items: stretch;
   }
 
+  // A long list of articles scrolls inside the fields column rather than
+  // spilling under the buttons.
   .entry-body__main {
     min-height: 0;
+    overflow-y: auto;
   }
 
   // Back to one column on a phone: fields first, the notes taking what is left.
@@ -280,6 +283,11 @@
 
     .entry-body {
       display: flex;
+    }
+
+    // The dialog itself scrolls there.
+    .entry-body__main {
+      overflow-y: visible;
     }
   }
 }
@@ -606,4 +614,161 @@
   gap: $space-1;
 
   a { font-size: 0.85rem; word-break: break-all; }
+}
+
+// Articles to order, read: the product as a link, its quantity beside it.
+// Shared with the shopping page, which lists them per meal.
+.article-list {
+  display: grid;
+  gap: $space-1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  &__item {
+    display: flex;
+    align-items: baseline;
+    gap: $space-2;
+    min-width: 0;
+  }
+
+  &__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  a#{&}__title {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  &__quantity {
+    flex: none;
+    color: var(--on-surface-variant);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// Articles, edited: product and quantity on one line, the link under them.
+.article-edit {
+  display: grid;
+  gap: $space-3;
+  margin: 0 0 $space-2;
+  padding: 0;
+  list-style: none;
+
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4.5rem auto;
+    gap: $space-1;
+    align-items: center;
+  }
+
+  &__url {
+    grid-column: 1 / -1;
+    font-size: 0.85rem;
+  }
+
+  &__remove {
+    width: 2.25rem;
+    height: 2.25rem;
+    border: none;
+    border-radius: $radius-full;
+    background: transparent;
+    color: var(--on-surface-variant);
+    font-size: 1.2rem;
+    cursor: pointer;
+
+    &:hover { background: var(--surface-container-highest); color: var(--error); }
+  }
+
+  &__add { justify-self: start; }
+}
+
+// Stars for a served dish, and who is voting.
+.dish-vote {
+  display: grid;
+  gap: $space-2;
+  padding: $space-3;
+  border: 1px solid var(--outline-variant);
+  border-radius: $radius-md;
+  background: var(--surface-container-high);
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $space-1 $space-3;
+
+    .field__label { margin: 0; }
+  }
+
+  &__summary {
+    display: inline-flex;
+    align-items: baseline;
+    gap: $space-2;
+    color: var(--on-surface-variant);
+    font-size: 0.85rem;
+  }
+
+  &__average {
+    color: var(--on-surface);
+    font-weight: 700;
+
+    span { color: var(--tertiary); }
+  }
+
+  // Hovering fills the stars up to the one under the pointer.
+  &__stars {
+    display: flex;
+    gap: 2px;
+
+    &:hover .dish-vote__star:not(:disabled) { color: var(--tertiary); }
+    .dish-vote__star:hover ~ .dish-vote__star { color: var(--outline-variant); }
+  }
+
+  &__star {
+    // A comfortable thumb target on a phone, five in a row.
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: none;
+    border-radius: $radius-full;
+    background: transparent;
+    color: var(--outline-variant);
+    font-size: 1.75rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &.is-on { color: var(--tertiary); }
+    &:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+    &:disabled { cursor: progress; }
+  }
+
+  &__who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-1;
+
+    .eater {
+      min-width: 2.25rem;
+      height: 2.25rem;
+      font-size: 0.85rem;
+    }
+  }
+
+  &__anonymous.eater {
+    padding: 0 $space-3;
+    font-weight: 600;
+  }
+
+  &__message {
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: 0.85rem;
+  }
 }

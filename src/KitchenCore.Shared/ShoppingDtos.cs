@@ -287,3 +287,54 @@ public sealed record ShoppingSuggestions
     /// <summary>Every distinct past item, most recently bought first.</summary>
     public IReadOnlyList<ShoppingSuggestion> All { get; init; } = [];
 }
+
+/// <summary>
+/// A meal the trip buys for, with the articles to order for it. Addressed like
+/// any menu entry: (date, slot), the index within the slot, and its title as a
+/// guard, since there are no ids.
+/// </summary>
+public sealed record ShoppingMenuMeal
+{
+    public required DateOnly Date { get; init; }
+
+    public required string Slot { get; init; }
+
+    public int EntryIndex { get; init; }
+
+    public required string Title { get; init; }
+
+    /// <summary>The meal's own <c>inCart</c> flag: the tick for the whole group.</summary>
+    public bool InCart { get; init; }
+
+    public IReadOnlyList<MenuArticle> Articles { get; init; } = [];
+}
+
+/// <summary>
+/// Answer of GET /api/shopping/sessions/{week}/menu-articles: the meals the
+/// week's trip covers that have articles to order, in date and slot order.
+/// </summary>
+public sealed record ShoppingMenuArticles
+{
+    public required DateOnly Week { get; init; }
+
+    public required DateOnly CoversFrom { get; init; }
+
+    public required DateOnly CoversTo { get; init; }
+
+    public IReadOnlyList<ShoppingMenuMeal> Meals { get; init; } = [];
+}
+
+/// <summary>Body of POST /api/shopping/sessions/{week}/menu-articles/in-cart.</summary>
+public sealed record ShoppingMealInCart
+{
+    public required DateOnly Date { get; init; }
+
+    public required string Slot { get; init; }
+
+    public int EntryIndex { get; init; }
+
+    /// <summary>Guards against the slot having changed underneath.</summary>
+    public required string Title { get; init; }
+
+    public required bool InCart { get; init; }
+}

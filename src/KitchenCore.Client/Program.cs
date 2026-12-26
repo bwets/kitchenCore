@@ -21,6 +21,8 @@ builder.Services.AddSingleton<IShoppingSchedule>(sp => sp.GetRequiredService<Sho
 builder.Services.AddSingleton<EditMode>();
 builder.Services.AddSingleton<CulturePreference>();
 builder.Services.AddSingleton<ThemePreference>();
+builder.Services.AddSingleton<DeviceSettings>();
+builder.Services.AddSingleton<VoteClient>();
 builder.Services.AddLocalization();
 builder.Services.AddFluentUIComponents();
 

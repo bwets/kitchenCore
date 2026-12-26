@@ -6,6 +6,8 @@
 @inject AuthService Auth
 @inject IJSRuntime JS
 @inject UiInterop Ui
+@inject DeviceSettings Settings
+@inject SystemStatusService Status
 @inject IStringLocalizer<Strings> L
 
 @*
@@ -200,6 +202,17 @@
                 </h2>
 
                 <span class="shopping__head-actions">
+                    @if (IsWeekly)
+                    {
+                        @* The products the menu planner picked for this trip's meals,
+                           shown with the list. Remembered on this device. *@
+                        <button type="button" class="shopping__filter @(_showMenuArticles ? "is-on" : null)"
+                                aria-pressed="@(_showMenuArticles ? "true" : "false")"
+                                title="@L["Shopping_MenuArticlesHint"]"
+                                @onclick="ToggleMenuArticlesAsync">
+                            @L["Shopping_MenuArticles"]
+                        </button>
+                    }
                     @if (DoneCount > 0 && !IsWeekly && CanEdit)
                     {
                         @* A running list is never "next week"; once the shop has been
@@ -306,7 +319,7 @@
                 </div>
             }
 
-            @if (Items.Count == 0)
+            @if (Items.Count == 0 && !ShowingMenuArticles)
             {
                 <p class="muted">@L["Shopping_Empty"]</p>
             }
@@ -448,6 +461,72 @@
                     </li>
                 }
             </ul>
+
+            @if (ShowingMenuArticles)
+            {
+                <section class="menu-articles" aria-label="@L["Shopping_MenuArticles"]">
+                    <h3 class="menu-articles__heading">@L["Shopping_MenuArticles"]</h3>
+
+                    @if (_menuArticles is null)
+                    {
+                        <p class="muted">@L["Loading"]</p>
+                    }
+                    else if (_menuArticles.Meals.Count == 0)
+                    {
+                        <p class="muted">@L["Shopping_MenuArticlesNone"]</p>
+                    }
+                    else
+                    {
+                        @foreach (var meal in _menuArticles.Meals)
+                        {
+                            var group = meal;
+                            <section class="menu-articles__meal @(group.InCart ? "is-done" : null) @SlotTone.CssClass(group.Slot)"
+                                     @key="(group.Date, group.Slot, group.EntryIndex)">
+                                <header class="menu-articles__head">
+                                    @* The meal's own "in the cart" flag, as on the menu grid. *@
+                                    @if (CanEdit)
+                                    {
+                                        <input type="checkbox" class="shopping-item__check"
+                                               checked="@group.InCart"
+                                               disabled="@_busy"
+                                               aria-label="@L["InCart_Label"]"
+                                               title="@L["InCart_Hint"]"
+                                               @onchange="e => SetMealInCartAsync(group, (bool?)e.Value == true)" />
+                                    }
+                                    else if (group.InCart)
+                                    {
+                                        <span class="shopping-item__tick" aria-label="@L["InCart_Label"]">✓</span>
+                                    }
+                                    <span class="menu-articles__meal-text">
+                                        <span class="menu-articles__when">@group.Date.ToString("ddd d MMM") · @SlotLabel(group.Slot)</span>
+                                        <span class="menu-articles__dish">@(string.IsNullOrWhiteSpace(group.Title) ? L["Entry_Untitled"] : group.Title)</span>
+                                    </span>
+                                </header>
+
+                                <ul class="article-list">
+                                    @foreach (var article in group.Articles)
+                                    {
+                                        <li class="article-list__item">
+                                            @if (IsWebLink(article.Url))
+                                            {
+                                                <a class="article-list__title" href="@article.Url" target="_blank" rel="noopener noreferrer" title="@article.Url">@article.Title</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="article-list__title">@article.Title</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(article.Quantity))
+                                            {
+                                                <span class="article-list__quantity" title="@L["Articles_Quantity"]">× @article.Quantity</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            </section>
+                        }
+                    }
+                </section>
+            }
         </section>
     </div>
 
@@ -515,6 +594,12 @@ else if (_loading)
 
     // Ticked-off items are out of the way by default: the list is what is still to get.
     private bool _hideDone = true;
+
+    // The menu's articles for the trip's meals, beside the list: on or off per device.
+    private bool _showMenuArticles;
+    private ShoppingMenuArticles? _menuArticles;
+
+    private bool ShowingMenuArticles => IsWeekly && _showMenuArticles;
 
     // The add box's suggestions: fetched once per week or list, filtered here as the person types.
     private ShoppingSuggestions? _suggestions;
@@ -594,6 +679,8 @@ else if (_loading)
 
     protected override async Task OnInitializedAsync()
     {
+        _showMenuArticles = await Settings.GetAsync(DeviceSettings.MenuArticlesKey) == "on";
+
         try
         {
             _lists = await Client.ListsAsync();
@@ -625,6 +712,7 @@ else if (_loading)
         _content = null;
         _week = null;
         _suggestions = null;
+        _menuArticles = null;
         _options = [];
         _newItem = string.Empty;
         _hideDone = true;
@@ -695,7 +783,9 @@ else if (_loading)
             if (IsWeekly)
             {
                 _session = _week is { } week ? await Client.SessionAsync(week) : await Client.CurrentAsync();
+
                 _week = _session.Week;
+                await LoadMenuArticlesAsync();
             }
             else
             {
@@ -717,6 +807,63 @@ else if (_loading)
         _loading = false;
         StateHasChanged();
     }
+
+    /// <summary>The shown week's meal articles, when they are being shown.</summary>
+    private async Task LoadMenuArticlesAsync()
+    {
+        if (ShowingMenuArticles && _week is { } week)
+        {
+            // A failed refresh keeps what is shown, but only if it is this week's.
+            _menuArticles = await Client.MenuArticlesAsync(week) ?? (_menuArticles?.Week == week ? _menuArticles : null);
+        }
+    }
+
+    private async Task ToggleMenuArticlesAsync()
+    {
+        _showMenuArticles = !_showMenuArticles;
+        await Settings.SetAsync(DeviceSettings.MenuArticlesKey, _showMenuArticles ? "on" : null);
+        await LoadMenuArticlesAsync();
+    }
+
+    /// <summary>Ticks a meal's articles as in the cart: the meal's own flag, written to the menu.</summary>
+    private async Task SetMealInCartAsync(ShoppingMenuMeal meal, bool inCart)
+    {
+        if (_week is not { } week)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            if (await Client.SetMealInCartAsync(week, meal, inCart) is { } updated)
+            {
+                _menuArticles = updated;
+                _error = null;
+            }
+            else
+            {
+                // Most likely the meal moved: show what the menu holds now.
+                _error = L["Shopping_Gone"];
+                _menuArticles = await Client.MenuArticlesAsync(week) ?? _menuArticles;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>The slot as the family named it in config.</summary>
+    private string SlotLabel(string key) =>
+        Status.Current?.Slots.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase))
+            ?.Label(CurrentCulture)
+        ?? key;
+
+    /// <summary>Only http(s) becomes a link: the url came from a file anybody can edit.</summary>
+    private static bool IsWebLink(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     /// <summary>The tabs' counts, after anything that may have changed them.</summary>
     private async Task RefreshCountsAsync()
