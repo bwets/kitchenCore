@@ -241,6 +241,8 @@
   <data name="Vote_Anonymous" xml:space="preserve"><value>Anonyme</value></data>
   <data name="Vote_Thanks" xml:space="preserve"><value>Merci, vote enregistré.</value></data>
   <data name="Vote_Failed" xml:space="preserve"><value>Le vote n’a pas pu être enregistré.</value></data>
+  <data name="Vote_Current" xml:space="preserve"><value>Note actuelle de {0} : {1} sur 5. Touchez une étoile pour la changer.</value></data>
+  <data name="Vote_Changed" xml:space="preserve"><value>Merci, note modifiée.</value></data>
   <data name="Articles_Label" xml:space="preserve"><value>Articles à commander</value></data>
   <data name="Articles_Title" xml:space="preserve"><value>Produit</value></data>
   <data name="Articles_Url" xml:space="preserve"><value>Lien du produit</value></data>

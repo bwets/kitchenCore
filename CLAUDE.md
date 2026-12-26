@@ -84,7 +84,14 @@ votes:
 
 Ratings group by `DishTitles.Key` (= `ShoppingTitles.Key`), so a dish served on
 several dates shares one rating. Any approved device votes, viewers included, as
-often as it likes. **The device is never recorded**: not in the file, not in a log
+often as it likes. A **named** vote replaces that person's earlier vote(s) for the
+same dish key, whatever the date: the new vote takes the first one's place in the
+file (new stars, spelling, meal, slot, day) and any further ones left by
+hand-editing are removed; a vote that never counted (seven stars) is not matched
+and stays. Reading counts what the file holds and never rewrites it. **Anonymous**
+votes are always appended -- anonymity matters more than a tamper-proof count. The
+star control shows the chosen person's current rating, so a tap visibly changes it.
+**The device is never recorded**: not in the file, not in a log
 line, not in git -- `GitSyncService` commits `menu/votes.yaml` on its own first
 (`git commit -- menu/votes.yaml`, author "KitchenCore votes", via
 `NotifyAnonymous()`), and excludes it from the `git add` of the device-named

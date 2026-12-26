@@ -29,8 +29,8 @@ public sealed record VoteRecord
     public string? At { get; init; }
 }
 
-/// <summary>Outcome of adding a vote.</summary>
-public sealed record VoteWriteResult(bool Success, string? Error = null);
+/// <summary>Outcome of adding a vote; <see cref="Replaced"/> when it took the place of the person's earlier vote(s).</summary>
+public sealed record VoteWriteResult(bool Success, string? Error = null, bool Replaced = false);
 
 /// <summary>
 /// The dish votes, in <c>data/menu/votes.yaml</c>: a plain sequence, created by the
@@ -51,6 +51,10 @@ public sealed record VoteWriteResult(bool Success, string? Error = null);
 /// its own under a neutral name (see <see cref="Git.GitSyncService"/>). Votes
 /// are grouped per dish by <see cref="DishTitles.Key"/>, so the same dish served
 /// on several dates shares one rating.
+///
+/// A named vote replaces that person's earlier votes for the same dish (same
+/// loose key, any date): the person's latest rating is the one that counts. An
+/// anonymous vote is always added -- there is nobody to match it to.
 /// </summary>
 public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
 {
@@ -107,7 +111,13 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
         return (vote with { Title = title, By = by, Slot = slot }, null);
     }
 
-    /// <summary>Appends a vote already through <see cref="Validate"/>, dated <paramref name="today"/>.</summary>
+    /// <summary>
+    /// Records a vote already through <see cref="Validate"/>, dated <paramref name="today"/>.
+    /// A named vote takes the place of the person's first earlier vote for the same
+    /// dish, and any further ones (left by hand-editing) are removed; an anonymous
+    /// vote, or a person's first for the dish, is appended. A vote that does not
+    /// count (no dish, stars out of range) is never matched, so it is kept as written.
+    /// </summary>
     public async Task<VoteWriteResult> AddAsync(NewVote vote, DateOnly today, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -122,7 +132,7 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
                 return new VoteWriteResult(false, "votes.yaml could not be read, so no vote can be added until it is fixed.");
             }
 
-            file.Votes.Add(new VoteRecord
+            var record = new VoteRecord
             {
                 Dish = vote.Title,
                 Stars = vote.Stars.ToString(CultureInfo.InvariantCulture),
@@ -130,7 +140,24 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
                 Meal = vote.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Slot = vote.Slot,
                 At = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            });
+            };
+
+            List<int> earlier = vote.By is null ? [] : Earlier(file.Votes, DishTitles.Key(vote.Title), vote.By);
+
+            if (earlier.Count == 0)
+            {
+                file.Votes.Add(record);
+            }
+            else
+            {
+                // In the first one's place, so the diff shows that vote changing.
+                file.Votes[earlier[0]] = record;
+
+                foreach (var index in earlier.Skip(1).Reverse())
+                {
+                    file.Votes.RemoveAt(index);
+                }
+            }
 
             Directory.CreateDirectory(paths.MenuRoot);
 
@@ -138,7 +165,7 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
             await File.WriteAllTextAsync(temp, Write(file.Votes), cancellationToken);
             File.Move(temp, paths.VotesFile, overwrite: true);
 
-            return new VoteWriteResult(true);
+            return new VoteWriteResult(true, Replaced: earlier.Count > 0);
         }
         catch (IOException ex)
         {
@@ -198,6 +225,17 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
                 .OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase),
         ];
     }
+
+    /// <summary>Where the person's counted votes for the dish are, in file order.</summary>
+    private static List<int> Earlier(List<VoteRecord> votes, string key, string by) =>
+    [
+        .. votes
+            .Select((record, index) => (Vote: Parse(record), Index: index))
+            .Where(v => v.Vote is { } parsed &&
+                        parsed.Key == key &&
+                        string.Equals(parsed.By, by, StringComparison.OrdinalIgnoreCase))
+            .Select(v => v.Index),
+    ];
 
     private readonly record struct ParsedVote(string Dish, string Key, int Stars, string? By, DateOnly? At);
 

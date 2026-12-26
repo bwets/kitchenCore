@@ -10,8 +10,10 @@
     Who is voting is the voter's own choice among the family, or nobody: the
     device is never sent, so a vote cannot be traced back to the phone it came
     from. The last choice is remembered on this device, Anonymous by default.
-    A tap on a star is the vote; there is no confirm step, and voting again is
-    simply another vote.
+    A tap on a star is the vote; there is no confirm step. Under a person's name
+    the stars show that person's current rating of the dish, and a tap replaces
+    it (the server keeps one vote per person per dish). Anonymously, voting
+    again is simply another vote.
 *@
 
 <section class="dish-vote" aria-label="@L["Vote_Label"]">
@@ -37,7 +39,7 @@
         {
             var stars = n;
             <button type="button"
-                    class="dish-vote__star @(stars <= _given ? "is-on" : null)"
+                    class="dish-vote__star @(stars <= Shown ? "is-on" : null)"
                     aria-label="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
                     title="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
                     disabled="@_busy"
@@ -71,6 +73,10 @@
     {
         <p class="dish-vote__message" role="status">@_message</p>
     }
+    else if (Current is { } current)
+    {
+        <p class="dish-vote__message">@string.Format(L["Vote_Current"], _voter, current)</p>
+    }
 </section>
 
 @code {
@@ -88,7 +94,7 @@
     /// <summary>A configured person's key, or null for anonymous.</summary>
     private string? _voter;
 
-    /// <summary>The stars just given here, shown filled; 0 before voting.</summary>
+    /// <summary>The stars just given here anonymously, shown filled; 0 before voting.</summary>
     private int _given;
     private bool _busy;
     private string? _message;
@@ -97,6 +103,22 @@
     private DishRating? Rating => Votes.For(Title);
 
     private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    /// <summary>
+    /// The chosen person's rating of this dish, in whole stars, or null when
+    /// anonymous or not rated yet. One vote normally; the rounded average if the
+    /// file was hand-edited to hold several.
+    /// </summary>
+    private int? Current =>
+        _voter is null || Rating is not { } rating
+            ? null
+            : rating.ByPerson
+                .Where(p => string.Equals(p.Key, _voter, StringComparison.OrdinalIgnoreCase) && p.Value.Count > 0)
+                .Select(p => (int?)(int)Math.Round(p.Value.Average, MidpointRounding.AwayFromZero))
+                .FirstOrDefault();
+
+    /// <summary>Filled stars: the person's current rating, or what was just given anonymously.</summary>
+    private int Shown => _voter is null ? _given : Current ?? 0;
 
     protected override async Task OnInitializedAsync()
     {
@@ -122,6 +144,7 @@
     private async Task ChooseAsync(string? key)
     {
         _voter = key;
+        _message = null;
         await Settings.SetAsync(DeviceSettings.VoterKey, key);
     }
 
@@ -129,6 +152,7 @@
     {
         _busy = true;
         _message = null;
+        var changing = Current is not null;
 
         var rating = await Votes.VoteAsync(new NewVote
         {
@@ -147,8 +171,12 @@
             return;
         }
 
-        _given = stars;
-        _message = L["Vote_Thanks"];
+        if (_voter is null)
+        {
+            _given = stars;
+        }
+
+        _message = changing ? L["Vote_Changed"] : L["Vote_Thanks"];
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);

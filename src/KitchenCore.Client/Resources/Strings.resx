@@ -241,6 +241,8 @@
   <data name="Vote_Anonymous" xml:space="preserve"><value>Anonymous</value></data>
   <data name="Vote_Thanks" xml:space="preserve"><value>Thanks, vote counted.</value></data>
   <data name="Vote_Failed" xml:space="preserve"><value>The vote could not be saved.</value></data>
+  <data name="Vote_Current" xml:space="preserve"><value>{0}'s current rating: {1} out of 5. Tap a star to change it.</value></data>
+  <data name="Vote_Changed" xml:space="preserve"><value>Thanks, rating changed.</value></data>
   <data name="Articles_Label" xml:space="preserve"><value>Articles to order</value></data>
   <data name="Articles_Title" xml:space="preserve"><value>Product</value></data>
   <data name="Articles_Url" xml:space="preserve"><value>Product link</value></data>
