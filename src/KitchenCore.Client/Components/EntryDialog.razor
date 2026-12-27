@@ -18,10 +18,12 @@
 {
     <div class="dialog-scrim" @onclick="Cancel"></div>
 
-    @* Wide, with the notes in a column of their own, when there are notes to
-       read: a recipe beside its title rather than under it. The notes are the
-       only part that scrolls, so the title and the buttons stay in view. *@
-    <div class="dialog dialog--entry @(_split ? "dialog--split" : null) @SlotTone.CssClass(Target.Slot)"
+    @* Two tabs, so neither mode shows everything at once: the meal (title,
+       who, links, the vote) and the recipe (ingredients to order, notes). The
+       head and the buttons stay outside them, always in view; only the tab's
+       panel scrolls. Both panels stay rendered, one hidden, so switching keeps
+       what was typed, the scroll and the vote's state. *@
+    <div class="dialog dialog--entry @SlotTone.CssClass(Target.Slot)"
          role="dialog" aria-modal="true" aria-label="@Heading()">
         @* Reading, the dish is the heading; editing, the heading says what is
            being done and the title is a field like the rest. *@
@@ -36,205 +38,260 @@
             <button type="button" class="entry-head__close" aria-label="@L["Close"]" title="@L["Close"]" @onclick="Cancel">×</button>
         </header>
 
-        @* Reading a recipe with no links, the notes take the whole width. *@
-        <div class="entry-body @(!CanEdit && Target.Entry.Links.Count == 0 && Target.Entry.Articles.Count == 0 && !CanVote ? "entry-body--notes-only" : null)">
-            <div class="entry-body__main">
-                @if (CanEdit)
+        @* What the hidden tab holds shows on it: a count of the articles, a dot
+           for notes, and a mark on the meal tab while it is missing what saving
+           needs -- nothing is out of sight by surprise. *@
+        <div class="entry-tabs" role="tablist" aria-label="@L["Entry_Tabs"]">
+            <button type="button" role="tab" id="entry-tab-meal" aria-controls="entry-panel-meal"
+                    class="entry-tabs__tab @(_tab == EntryTab.Meal ? "is-on" : null)"
+                    aria-selected="@(_tab == EntryTab.Meal ? "true" : "false")"
+                    @onclick="() => _tab = EntryTab.Meal">
+                <span>@L["Entry_TabMeal"]</span>
+                @if (MealNeedsAttention)
                 {
-                    <label class="field">
-                        <span class="field__label">@L["Entry_Title"]</span>
-                        <input class="field__input"
-                               list="known-titles"
-                               @ref="_titleField"
-                               value="@_title"
-                               @oninput="e => _title = e.Value?.ToString() ?? string.Empty"
-                               @onkeydown="OnKeyDown" />
-                    </label>
+                    <span class="entry-tabs__alert" title="@L["Entry_NeedsTitle"]" aria-hidden="true">!</span>
+                    <span class="visually-hidden">@L["Entry_NeedsTitle"]</span>
                 }
+            </button>
+            <button type="button" role="tab" id="entry-tab-recipe" aria-controls="entry-panel-recipe"
+                    class="entry-tabs__tab @(_tab == EntryTab.Recipe ? "is-on" : null)"
+                    aria-selected="@(_tab == EntryTab.Recipe ? "true" : "false")"
+                    @onclick="() => _tab = EntryTab.Recipe">
+                <span>@L["Entry_TabRecipe"]</span>
+                @if (ArticleCount > 0)
+                {
+                    <span class="entry-tabs__count" title="@string.Format(L["Entry_TabArticles"], ArticleCount)">@ArticleCount</span>
+                }
+                @if (HasNotes)
+                {
+                    <span class="entry-tabs__dot" title="@L["Entry_TabHasNotes"]" aria-hidden="true"></span>
+                    <span class="visually-hidden">@L["Entry_TabHasNotes"]</span>
+                }
+            </button>
+        </div>
 
-                @if (People.Count > 0 && (CanEdit || _eaters.Count > 0))
-                {
-                    <div class="field">
-                        <span class="field__label">@L["Eaters_Label"]</span>
-                        <span class="eaters eaters--large" role="group" aria-label="@L["Eaters_Label"]">
-                            @foreach (var person in People.Where(p => CanEdit || _eaters.Contains(p.Key)))
-                            {
-                                var key = person.Key;
-                                var on = _eaters.Contains(key);
-                                <button type="button"
-                                        class="eater @(on ? "is-on" : null)"
-                                        title="@person.Display"
-                                        aria-pressed="@(on ? "true" : "false")"
-                                        disabled="@(!CanEdit)"
-                                        @onclick="() => ToggleEater(key)">
-                                    @key
-                                </button>
-                            }
-                        </span>
-                    </div>
-                }
+        @* Every title already used, so repeating a favourite is a couple of
+           keystrokes rather than retyping it. *@
+        <datalist id="known-titles">
+            @foreach (var title in _knownTitles)
+            {
+                <option value="@title"></option>
+            }
+        </datalist>
 
-                @if (CanEdit)
-                {
-                    <label class="field field--check">
-                        <input type="checkbox" checked="@_eatingOut" @onchange="() => _eatingOut = !_eatingOut" />
-                        <span>@L["EatingOut_Label"]</span>
-                    </label>
-                }
-                else if (_eatingOut)
-                {
-                    <p class="badge badge--soft">@L["EatingOut_Label"]</p>
-                }
+        <div class="entry-panel" role="tabpanel" id="entry-panel-meal" aria-labelledby="entry-tab-meal"
+             hidden="@(_tab != EntryTab.Meal)">
+            @if (CanEdit)
+            {
+                <label class="field">
+                    <span class="field__label">@L["Entry_Title"]</span>
+                    <input class="field__input"
+                           list="known-titles"
+                           @ref="_titleField"
+                           value="@_title"
+                           @oninput="e => _title = e.Value?.ToString() ?? string.Empty"
+                           @onkeydown="OnKeyDown" />
+                </label>
+            }
 
-                @* Every title already used, so repeating a favourite is a couple of
-                   keystrokes rather than retyping it. *@
-                <datalist id="known-titles">
-                    @foreach (var title in _knownTitles)
+            @* Who is eating and eating out share a line: both are one tap. *@
+            @if (CanEdit || (People.Count > 0 && _eaters.Count > 0) || _eatingOut)
+            {
+                <div class="field entry-meta">
+                    @if (People.Count > 0 && (CanEdit || _eaters.Count > 0))
                     {
-                        <option value="@title"></option>
-                    }
-                </datalist>
-
-                @if (!CanEdit)
-                {
-                    @if (Target?.Entry.Links.Count > 0)
-                    {
-                        @* A card per link, named by its site: a long URL is noise. *@
-                        <ul class="link-cards" aria-label="@L["Entry_Links"]">
-                            @foreach (var link in Target.Entry.Links)
-                            {
-                                <li>
-                                    <a class="link-card" href="@link" target="_blank" rel="noopener noreferrer" title="@link">
-                                        <span class="link-card__icon" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
-                                        </span>
-                                        <span class="link-card__text">
-                                            <span class="link-card__site">@Site(link)</span>
-                                            <span class="link-card__url">@link</span>
-                                        </span>
-                                    </a>
-                                </li>
-                            }
-                        </ul>
-                    }
-
-                    @if (Target?.Entry.Articles.Count > 0)
-                    {
-                        @* What to order for it: the shop's own product names, each a link. *@
-                        <section class="field" aria-label="@L["Articles_Label"]">
-                            <span class="field__label">@L["Articles_Label"]</span>
-                            <ul class="article-list">
-                                @foreach (var article in Target.Entry.Articles)
+                        <div class="entry-meta__eaters">
+                            <span class="field__label">@L["Eaters_Label"]</span>
+                            <span class="eaters eaters--large" role="group" aria-label="@L["Eaters_Label"]">
+                                @foreach (var person in People.Where(p => CanEdit || _eaters.Contains(p.Key)))
                                 {
-                                    <li class="article-list__item">
-                                        @if (IsWebLink(article.Url))
-                                        {
-                                            <a class="article-list__title" href="@article.Url" target="_blank" rel="noopener noreferrer" title="@article.Url">@article.Title</a>
-                                        }
-                                        else
-                                        {
-                                            <span class="article-list__title">@article.Title</span>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(article.Quantity))
-                                        {
-                                            <span class="article-list__quantity" title="@L["Articles_Quantity"]">× @article.Quantity</span>
-                                        }
-                                        @if (ShowLists && MenuArticleLists.Resolve(ShoppingLists, article.List) is { } list)
-                                        {
-                                            @* Which shopping list it is bought on: the shop's mark says it. *@
-                                            <span class="article-list__list" title="@list.Label(CurrentCulture)">
-                                                <ShopIcon List="@list" Class="shop-icon--small" Size="11" />
-                                                <span class="visually-hidden">@list.Label(CurrentCulture)</span>
-                                            </span>
-                                        }
-                                    </li>
+                                    var key = person.Key;
+                                    var on = _eaters.Contains(key);
+                                    <button type="button"
+                                            class="eater @(on ? "is-on" : null)"
+                                            title="@person.Display"
+                                            aria-pressed="@(on ? "true" : "false")"
+                                            disabled="@(!CanEdit)"
+                                            @onclick="() => ToggleEater(key)">
+                                        @key
+                                    </button>
                                 }
-                            </ul>
-                        </section>
+                            </span>
+                        </div>
                     }
 
-                    @if (CanVote)
+                    @if (CanEdit)
                     {
-                        <DishVote Title="@_title" Date="@Target!.Date" Slot="@Target.Slot" />
+                        <label class="field--check entry-meta__check">
+                            <input type="checkbox" checked="@_eatingOut" @onchange="() => _eatingOut = !_eatingOut" />
+                            <span>@L["EatingOut_Label"]</span>
+                        </label>
                     }
-                }
-                else
-                {
-                    <label class="field">
-                        <span class="field__label">@L["Entry_Links"]</span>
-                        <textarea class="field__input field__input--area"
-                                  rows="2"
-                                  placeholder="https://..."
-                                  value="@_links"
-                                  @oninput="e => _links = e.Value?.ToString() ?? string.Empty"></textarea>
-                        <span class="field__hint">@L["Entry_LinksHint"]</span>
-                    </label>
-
-                    <div class="field">
-                        <span class="field__label">@L["Articles_Label"]</span>
-                        @if (_articles.Count > 0)
-                        {
-                            <ul class="article-edit">
-                                @foreach (var article in _articles)
-                                {
-                                    var row = article;
-                                    <li class="article-edit__row" @key="row">
-                                        <input class="field__input article-edit__title"
-                                               aria-label="@L["Articles_Title"]"
-                                               placeholder="@L["Articles_Title"]"
-                                               value="@row.Title"
-                                               @oninput="e => row.Title = e.Value?.ToString() ?? string.Empty" />
-                                        <input class="field__input article-edit__quantity"
-                                               aria-label="@L["Articles_Quantity"]"
-                                               placeholder="@L["Articles_QuantityShort"]"
-                                               value="@row.Quantity"
-                                               @oninput="e => row.Quantity = e.Value?.ToString() ?? string.Empty" />
-                                        <button type="button" class="article-edit__remove"
-                                                aria-label="@L["Articles_Remove"]" title="@L["Articles_Remove"]"
-                                                @onclick="() => _articles.Remove(row)">×</button>
-                                        <input class="field__input article-edit__url @(ShowLists ? "article-edit__url--beside" : null)"
-                                               type="url"
-                                               aria-label="@L["Articles_Url"]"
-                                               placeholder="https://..."
-                                               value="@row.Url"
-                                               @oninput="e => row.Url = e.Value?.ToString() ?? string.Empty" />
-                                        @if (ShowLists)
-                                        {
-                                            <select class="field__input article-edit__list"
-                                                    aria-label="@L["Articles_List"]" title="@L["Articles_List"]"
-                                                    @onchange="e => row.List = e.Value?.ToString() ?? string.Empty">
-                                                @foreach (var list in ShoppingLists)
-                                                {
-                                                    <option value="@list.Key" selected="@(list.Key == row.List)">@list.Label(CurrentCulture)</option>
-                                                }
-                                            </select>
-                                        }
-                                    </li>
-                                }
-                            </ul>
-                        }
-                        <button type="button" class="button article-edit__add" @onclick="() => _articles.Add(new ArticleRow { List = WeeklyListKey })">
-                            @L["Articles_Add"]
-                        </button>
-                    </div>
-                }
-            </div>
+                    else if (_eatingOut)
+                    {
+                        <p class="badge badge--soft entry-meta__badge">@L["EatingOut_Label"]</p>
+                    }
+                </div>
+            }
 
             @if (!CanEdit)
             {
-                @if (_split)
+                @if (Target.Entry.Links.Count > 0)
                 {
-                    <section class="field entry-body__notes" aria-label="@L["Entry_Notes"]">
-                        <div class="entry-body__scroll entry-body__read"><MarkdownText Text="@_notes" /></div>
-                    </section>
+                    @* A card per link, named by its site: a long URL is noise. *@
+                    <ul class="field link-cards" aria-label="@L["Entry_Links"]">
+                        @foreach (var link in Target.Entry.Links)
+                        {
+                            <li>
+                                <a class="link-card" href="@link" target="_blank" rel="noopener noreferrer" title="@link">
+                                    <span class="link-card__icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
+                                    </span>
+                                    <span class="link-card__text">
+                                        <span class="link-card__site">@Site(link)</span>
+                                        <span class="link-card__url">@link</span>
+                                    </span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                @if (CanVote)
+                {
+                    <div class="field">
+                        <DishVote Title="@_title" Date="@Target.Date" Slot="@Target.Slot" />
+                    </div>
+                }
+
+                @if (!HasMealDetails)
+                {
+                    <p class="entry-panel__empty">@L["Entry_MealEmpty"]</p>
                 }
             }
             else
             {
-                <label class="field entry-body__notes">
+                <label class="field">
+                    <span class="field__label">@L["Entry_Links"]</span>
+                    <textarea class="field__input field__input--area"
+                              rows="2"
+                              placeholder="https://..."
+                              value="@_links"
+                              @oninput="e => _links = e.Value?.ToString() ?? string.Empty"></textarea>
+                    <span class="field__hint">@L["Entry_LinksHint"]</span>
+                </label>
+            }
+        </div>
+
+        <div class="entry-panel" role="tabpanel" id="entry-panel-recipe" aria-labelledby="entry-tab-recipe"
+             hidden="@(_tab != EntryTab.Recipe)">
+            @if (!CanEdit)
+            {
+                @if (Target.Entry.Articles.Count > 0)
+                {
+                    @* What to order for it: the shop's own product names, each a link. *@
+                    <section class="field" aria-label="@L["Articles_Label"]">
+                        <span class="field__label">@L["Articles_Label"]</span>
+                        <ul class="article-list">
+                            @foreach (var article in Target.Entry.Articles)
+                            {
+                                <li class="article-list__item">
+                                    @if (IsWebLink(article.Url))
+                                    {
+                                        <a class="article-list__title" href="@article.Url" target="_blank" rel="noopener noreferrer" title="@article.Url">@article.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="article-list__title">@article.Title</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(article.Quantity))
+                                    {
+                                        <span class="article-list__quantity" title="@L["Articles_Quantity"]">× @article.Quantity</span>
+                                    }
+                                    @if (ShowLists && MenuArticleLists.Resolve(ShoppingLists, article.List) is { } list)
+                                    {
+                                        @* Which shopping list it is bought on: the shop's mark says it. *@
+                                        <span class="article-list__list" title="@list.Label(CurrentCulture)">
+                                            <ShopIcon List="@list" Class="shop-icon--small" Size="11" />
+                                            <span class="visually-hidden">@list.Label(CurrentCulture)</span>
+                                        </span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+
+                @if (HasNotes)
+                {
+                    <section class="field" aria-label="@L["Entry_Notes"]">
+                        @if (Target.Entry.Articles.Count > 0)
+                        {
+                            <span class="field__label">@L["Entry_Notes"]</span>
+                        }
+                        <div class="entry-body__read"><MarkdownText Text="@_notes" /></div>
+                    </section>
+                }
+
+                @if (Target.Entry.Articles.Count == 0 && !HasNotes)
+                {
+                    <p class="entry-panel__empty">@L["Entry_RecipeEmpty"]</p>
+                }
+            }
+            else
+            {
+                <div class="field">
+                    <span class="field__label">@L["Articles_Label"]</span>
+                    @if (_articles.Count > 0)
+                    {
+                        <ul class="article-edit">
+                            @foreach (var article in _articles)
+                            {
+                                var row = article;
+                                <li class="article-edit__row" @key="row">
+                                    <input class="field__input article-edit__title"
+                                           aria-label="@L["Articles_Title"]"
+                                           placeholder="@L["Articles_Title"]"
+                                           value="@row.Title"
+                                           @oninput="e => row.Title = e.Value?.ToString() ?? string.Empty" />
+                                    <input class="field__input article-edit__quantity"
+                                           aria-label="@L["Articles_Quantity"]"
+                                           placeholder="@L["Articles_QuantityShort"]"
+                                           value="@row.Quantity"
+                                           @oninput="e => row.Quantity = e.Value?.ToString() ?? string.Empty" />
+                                    <button type="button" class="article-edit__remove"
+                                            aria-label="@L["Articles_Remove"]" title="@L["Articles_Remove"]"
+                                            @onclick="() => _articles.Remove(row)">×</button>
+                                    <input class="field__input article-edit__url @(ShowLists ? "article-edit__url--beside" : null)"
+                                           type="url"
+                                           aria-label="@L["Articles_Url"]"
+                                           placeholder="https://..."
+                                           value="@row.Url"
+                                           @oninput="e => row.Url = e.Value?.ToString() ?? string.Empty" />
+                                    @if (ShowLists)
+                                    {
+                                        <select class="field__input article-edit__list"
+                                                aria-label="@L["Articles_List"]" title="@L["Articles_List"]"
+                                                @onchange="e => row.List = e.Value?.ToString() ?? string.Empty">
+                                            @foreach (var list in ShoppingLists)
+                                            {
+                                                <option value="@list.Key" selected="@(list.Key == row.List)">@list.Label(CurrentCulture)</option>
+                                            }
+                                        </select>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <button type="button" class="button article-edit__add" @onclick="() => _articles.Add(new ArticleRow { List = WeeklyListKey })">
+                        @L["Articles_Add"]
+                    </button>
+                </div>
+
+                <label class="field">
                     <span class="field__label">@L["Entry_Notes"]</span>
-                    <textarea class="field__input field__input--area entry-body__scroll"
-                              rows="12"
+                    <textarea class="field__input field__input--area entry-panel__notes"
+                              rows="10"
                               value="@_notes"
                               @oninput="e => _notes = e.Value?.ToString() ?? string.Empty"></textarea>
                     <span class="field__hint">@L["Entry_NotesHint"]</span>
@@ -290,8 +347,14 @@
         public string List { get; set; } = string.Empty;
     }
     private bool _eatingOut;
-    private bool _split;
+    private EntryTab _tab;
     private string? _error;
+
+    private enum EntryTab
+    {
+        Meal,
+        Recipe,
+    }
     private bool _busy;
     private IReadOnlyList<string> _knownTitles = [];
     private MenuEntryRef? _lastTarget;
@@ -335,6 +398,23 @@
     private bool CanSave => !string.IsNullOrWhiteSpace(_title) || _eaters.Count > 0 || _eatingOut;
 
     /// <summary>
+    /// Editing, and what saving needs (all of it on the meal tab) is missing:
+    /// the tab says so, since the save button alone cannot say why it is off.
+    /// </summary>
+    private bool MealNeedsAttention => CanEdit && !CanSave;
+
+    /// <summary>The articles the recipe tab holds: rows with a product name, as saving keeps them.</summary>
+    private int ArticleCount => CanEdit
+        ? _articles.Count(a => !string.IsNullOrWhiteSpace(a.Title))
+        : Target?.Entry.Articles.Count ?? 0;
+
+    private bool HasNotes => !string.IsNullOrWhiteSpace(_notes);
+
+    /// <summary>Reading, whether the meal tab has anything to show besides the heading.</summary>
+    private bool HasMealDetails => Target is not null &&
+        ((People.Count > 0 && _eaters.Count > 0) || _eatingOut || Target.Entry.Links.Count > 0 || CanVote);
+
+    /// <summary>
     /// The view is in reading mode, so even an editor gets the entry shown
     /// rather than an editor for it. Switching to edit mode is one tap away.
     /// </summary>
@@ -369,10 +449,6 @@
             _eaters = new(eaters, StringComparer.OrdinalIgnoreCase);
             _eatingOut = Target?.Entry.EatingOut ?? false;
 
-            // Creating and editing always have the notes column, since that is
-            // where they get written; reading has it when there is something to
-            // read. Decided on opening, so the layout never jumps while typing.
-            _split = CanEdit || !string.IsNullOrWhiteSpace(_notes);
             _links = Target is null ? string.Empty : string.Join('\n', Target.Entry.Links);
             _articles = Target is null
                 ? []
@@ -386,6 +462,13 @@
                     // key reads as the weekly list, and saving says so in the file.
                     List = MenuArticleLists.Resolve(ShoppingLists, a.List)?.Key ?? a.List ?? string.Empty,
                 })];
+
+            // Always the meal first, nothing remembered: the one exception is
+            // reading a meal whose tab would be empty while the recipe is not,
+            // where opening on a blank panel would only cost a tap.
+            _tab = !CanEdit && !HasMealDetails && (HasNotes || ArticleCount > 0)
+                ? EntryTab.Recipe
+                : EntryTab.Meal;
         }
 
         if (Target is not null && _knownTitles.Count == 0)

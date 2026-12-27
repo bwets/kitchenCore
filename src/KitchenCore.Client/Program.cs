@@ -23,6 +23,7 @@ builder.Services.AddSingleton<CulturePreference>();
 builder.Services.AddSingleton<ThemePreference>();
 builder.Services.AddSingleton<DeviceSettings>();
 builder.Services.AddSingleton<VoteClient>();
+builder.Services.AddSingleton<VoteCheerService>();
 builder.Services.AddLocalization();
 builder.Services.AddFluentUIComponents();
 

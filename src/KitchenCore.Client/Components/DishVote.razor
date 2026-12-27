@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject VoteClient Votes
+@inject VoteCheerService Cheers
 @inject AuthService Auth
 @inject DeviceSettings Settings
 @inject SystemStatusService Status
@@ -16,6 +17,9 @@
     the stars show that person's current rating of the dish, and a tap replaces
     it (the server keeps one vote per person per dish). Anonymously, voting
     again is simply another vote.
+    For fun: a prompt asks for the first vote, and a vote answers with a line
+    from VoteCheers for the stars given, while the chosen stars pop (not under
+    prefers-reduced-motion). The line stays under the stars until the next one.
 *@
 
 <section class="dish-vote" aria-label="@L["Vote_Label"]">
@@ -36,17 +40,19 @@
         </span>
     </header>
 
-    <div class="dish-vote__stars" role="group" aria-label="@L["Vote_Stars"]">
+    @* Keyed by the vote count, so each vote redraws the stars and the pop plays again. *@
+    <div class="dish-vote__stars" role="group" aria-label="@L["Vote_Stars"]" @key="('s', _pops)">
         @for (var n = 1; n <= 5; n++)
         {
             var stars = n;
             <button type="button"
-                    class="dish-vote__star @(stars <= Shown ? "is-on" : null)"
+                    class="dish-vote__star @(stars <= Shown ? "is-on" : null) @(_cheer is not null && stars <= _cheer.Stars ? "is-pop" : null)"
+                    style="--i: @(stars - 1)"
                     aria-label="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
                     title="@string.Format(stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], stars)"
                     disabled="@_busy"
                     @onclick="() => VoteAsync(stars)">
-                ★
+                <StarIcon />
             </button>
         }
     </div>
@@ -75,6 +81,17 @@
     {
         <p class="dish-vote__message" role="status">@_message</p>
     }
+    else if (_cheer is { } cheer)
+    {
+        <p class="dish-vote__message dish-vote__cheer" role="status" @key="('c', _pops)">
+            <span class="dish-vote__emoji" aria-hidden="true">@cheer.Emoji</span>
+            <span>@cheer.Text</span>
+        </p>
+    }
+    else if (Shown == 0)
+    {
+        <p class="dish-vote__message dish-vote__prompt">@_prompt</p>
+    }
     else if (Current is { } current)
     {
         <p class="dish-vote__message">@string.Format(L["Vote_Current"], _voter, current)</p>
@@ -101,6 +118,15 @@
     private bool _busy;
     private string? _message;
     private string? _lastTitle;
+
+    /// <summary>The line answering the last vote here; null before one.</summary>
+    private VoteCheer? _cheer;
+
+    /// <summary>Picked once per dish, so it does not change on every render.</summary>
+    private string _prompt = string.Empty;
+
+    /// <summary>Votes given here: keys the stars, so the pop replays on each.</summary>
+    private int _pops;
 
     private DishRating? Rating => Votes.For(Title);
 
@@ -142,6 +168,8 @@
             _lastTitle = Title;
             _given = 0;
             _message = null;
+            _cheer = null;
+            _prompt = Cheers.Prompt();
         }
     }
 
@@ -149,6 +177,7 @@
     {
         _voter = key;
         _message = null;
+        _cheer = null;
         await Settings.SetAsync(DeviceSettings.VoterKey, key ?? DevicePersons.Anonymous);
     }
 
@@ -156,7 +185,6 @@
     {
         _busy = true;
         _message = null;
-        var changing = Current is not null;
 
         var rating = await Votes.VoteAsync(new NewVote
         {
@@ -180,7 +208,8 @@
             _given = stars;
         }
 
-        _message = changing ? L["Vote_Changed"] : L["Vote_Thanks"];
+        _cheer = await Cheers.CheerAsync(stars);
+        _pops++;
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);

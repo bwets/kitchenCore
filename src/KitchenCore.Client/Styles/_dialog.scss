@@ -73,9 +73,10 @@
   }
 }
 
-// A menu entry's details. Laid out as a column whose only scrolling part is the
-// notes: the title, the links and the buttons always stay in view, and a long
-// recipe scrolls on its own rather than taking the save button with it.
+// A menu entry's details, in two tabs. A column whose only scrolling part is
+// the open tab's panel: the head, the tabs, the error and the buttons always
+// stay in view, and a long recipe scrolls on its own rather than taking the
+// save button with it.
 .dialog--entry {
   display: flex;
   flex-direction: column;
@@ -88,47 +89,14 @@
     flex: none;
   }
 
+  .dialog__head {
+    margin-bottom: $space-3;
+  }
+
   // The same bottom sheet as every dialog on a phone; this rule comes later
   // than that one, so it has to say so again.
   @media (max-width: $bp-tablet) {
     width: 100%;
-  }
-}
-
-.entry-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: $space-4;
-  min-height: 0;
-
-  &__main {
-    flex: none;
-  }
-
-  // Shrinks before anything else does, and scrolls inside itself. Written as
-  // .field.entry-body__notes: the element is also a .field, whose
-  // `display: block` comes later in this file and would otherwise win the tie.
-  .field#{&}__notes {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
-
-    .field__label,
-    .field__hint {
-      flex: none;
-    }
-  }
-
-  &__scroll {
-    flex: 1 1 auto;
-    min-height: 4rem;
-    overflow-y: auto;
-  }
-
-  textarea.entry-body__scroll {
-    resize: none;
   }
 }
 
@@ -173,6 +141,115 @@
   }
 }
 
+// Repas / Recette: one segmented pill across the dialog, like the votes filter.
+.entry-tabs {
+  flex: none;
+  display: flex;
+  margin-bottom: $space-4;
+  border: 1px solid var(--outline-variant);
+  border-radius: $radius-full;
+  overflow: hidden;
+
+  &__tab {
+    flex: 1 1 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: $space-2;
+    min-height: 2.75rem;
+    padding: 0 $space-3;
+    border: none;
+    background: transparent;
+    color: var(--on-surface-variant);
+    font-size: 0.92rem;
+    font-weight: 600;
+
+    & + & { border-left: 1px solid var(--outline-variant); }
+
+    &:hover:not(.is-on) {
+      background: var(--surface-container-high);
+      color: var(--on-surface);
+    }
+
+    &.is-on {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+    }
+
+    &:focus-visible { outline-offset: -3px; }
+  }
+
+  // How many articles, in saffron like every count of things to get.
+  &__count,
+  &__alert {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.3rem;
+    height: 1.3rem;
+    padding: 0 $space-1;
+    border-radius: $radius-full;
+    background: var(--tertiary);
+    color: var(--on-tertiary);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  // Saving needs something from this tab.
+  &__alert {
+    background: var(--error-container);
+    color: var(--on-error-container);
+  }
+
+  // There are notes.
+  &__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--tertiary);
+  }
+}
+
+.entry-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+
+  // Room for focus rings, which the scrolling box would clip.
+  margin: 0 (-$space-1);
+  padding: 0 $space-1 $space-1;
+
+  &[hidden] { display: none; }
+
+  &__empty {
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: 0.9rem;
+  }
+
+  textarea.entry-panel__notes {
+    min-height: 8rem;
+  }
+}
+
+// Who is eating and eating out, on one line while there is room. Written as
+// .field.entry-meta: .field's `display: block` comes later in this file.
+.field.entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: $space-2 $space-5;
+
+  .entry-meta__check.field--check {
+    margin-top: 0;
+    min-height: 2rem;
+  }
+
+  .entry-meta__badge {
+    margin: 0;
+    align-self: center;
+  }
+}
+
 // A recipe being read: a calmer, darker panel than the dialog around it.
 .entry-body__read {
   padding: $space-4 $space-5;
@@ -193,14 +270,6 @@
 
     &:first-child { margin-top: 0; }
   }
-}
-
-.entry-body--notes-only {
-  .entry-body__main { display: none; }
-}
-
-.dialog--split .entry-body--notes-only {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 // Links, read: one card each, named by the site.
@@ -252,43 +321,6 @@
     font-size: 0.75rem;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-}
-
-// With notes: wide, the fields on the left and the notes filling the right.
-.dialog--split {
-  width: min(64rem, calc(100vw - #{$space-5}));
-  height: min(44rem, calc(100vh - #{$space-6}));
-
-  // The row is capped at the space there is; an auto row would grow to fit
-  // the notes, and they would spill under the buttons instead of scrolling.
-  .entry-body {
-    display: grid;
-    grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    align-items: stretch;
-  }
-
-  // A long list of articles scrolls inside the fields column rather than
-  // spilling under the buttons.
-  .entry-body__main {
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  // Back to one column on a phone: fields first, the notes taking what is left.
-  @media (max-width: $bp-tablet) {
-    width: 100%;
-    height: 85vh;
-
-    .entry-body {
-      display: flex;
-    }
-
-    // The dialog itself scrolls there.
-    .entry-body__main {
-      overflow-y: visible;
-    }
   }
 }
 
@@ -737,29 +769,58 @@
     span { color: var(--tertiary); }
   }
 
-  // Hovering fills the stars up to the one under the pointer.
+  // Hovering fills the stars up to the one under the pointer, and empties the
+  // ones after it.
   &__stars {
     display: flex;
     gap: 2px;
 
-    &:hover .dish-vote__star:not(:disabled) { color: var(--tertiary); }
-    .dish-vote__star:hover ~ .dish-vote__star { color: var(--outline-variant); }
+    &:hover .dish-vote__star:not(:disabled) {
+      color: var(--tertiary);
+
+      .star-icon { fill: currentColor; }
+    }
+
+    .dish-vote__star:hover ~ .dish-vote__star {
+      color: var(--outline);
+
+      .star-icon { fill: color-mix(in srgb, currentColor 10%, transparent); }
+    }
   }
 
+  // An empty star is an outline in --outline (the theme's contrasting border
+  // colour, not the faint --outline-variant) over a hint of fill, so it reads
+  // as a star to tap; a chosen one is filled saffron.
   &__star {
     // A comfortable thumb target on a phone, five in a row.
+    display: inline-grid;
+    place-items: center;
     width: 2.75rem;
     height: 2.75rem;
     padding: 0;
     border: none;
     border-radius: $radius-full;
     background: transparent;
-    color: var(--outline-variant);
-    font-size: 1.75rem;
+    color: var(--outline);
     line-height: 1;
     cursor: pointer;
 
-    &.is-on { color: var(--tertiary); }
+    .star-icon {
+      width: 1.9rem;
+      height: 1.9rem;
+      fill: color-mix(in srgb, currentColor 10%, transparent);
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linejoin: round;
+    }
+
+    &.is-on {
+      color: var(--tertiary);
+
+      .star-icon { fill: currentColor; }
+    }
+
+    &:hover:not(:disabled) { background: var(--surface-container-highest); }
     &:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
     &:disabled { cursor: progress; }
   }
@@ -786,4 +847,58 @@
     color: var(--on-surface-variant);
     font-size: 0.85rem;
   }
+
+  // The line answering a vote: the face, then the text, fading in.
+  &__cheer {
+    display: flex;
+    align-items: baseline;
+    gap: $space-2;
+    color: var(--on-surface);
+    font-weight: 500;
+    animation: dish-vote-cheer 0.35s ease-out both;
+  }
+
+  &__emoji {
+    flex: none;
+    display: inline-block;
+    font-size: 1.15rem;
+    line-height: 1;
+    animation: dish-vote-emoji 0.6s ease-out both;
+  }
+
+  // The nudge before a first vote: discreet, like a whisper from the kitchen.
+  &__prompt {
+    font-style: italic;
+  }
+
+  // The chosen stars pop one after the other.
+  &__star.is-pop .star-icon {
+    animation: dish-vote-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &__cheer,
+    &__emoji,
+    &__star.is-pop .star-icon {
+      animation: none;
+    }
+  }
+}
+
+@keyframes dish-vote-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.35) rotate(-10deg); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dish-vote-cheer {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dish-vote-emoji {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.3); }
+  100% { transform: scale(1); }
 }

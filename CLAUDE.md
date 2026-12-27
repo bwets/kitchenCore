@@ -336,6 +336,20 @@ lastServed, average, count, byPerson, anonymous). Who votes comes from the devic
 - **not set**: a one-time "who uses this device?" card (G, A, O, C, Anonyme) that
   calls `PUT /api/auth/me/person`.
 
+Voting is meant to be fun. Both star controls (the meal dialog's `DishVote` and
+the page rows) draw `StarIcon` (an SVG: empty = outline in `--outline`, chosen =
+filled saffron), pop the chosen stars, and answer a vote with a line for the stars
+given, with a face (😍 😋 🙂 😕 🙈); a dish not voted on shows a prompt instead
+("Le chef attend ton verdict…"), picked once per dish so it does not flicker.
+Animations stop under `prefers-reduced-motion`. The lines are **not** in the resx
+files: `KitchenCore.Shared/VoteCheers.Messages.cs` holds one table per language
+(pools 1-5 and `Prompt`, 20+ each), `VoteCheers.Pick` draws one, never the last
+one shown, and falls back to English for a language without a table. Extend a
+pool by adding lines; a language is a new table. `VoteCheerService` (client)
+remembers the last line per device (`kitchencore.votes.lastCheer`). Tone, as the
+family asked: the cooking may be roasted, with mild swearing (merde, bordel; damn,
+crap), but only ever about the food -- nothing about a person.
+
 A "Show totals" switch adds average, count, each person's rating and the anonymous
 count; on an admin device the anonymous count opens the dish's anonymous votes
 (stars, day) with a two-tap delete each. Filter (All / Rated / Not rated, against

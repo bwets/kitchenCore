@@ -139,6 +139,7 @@
     grid-template-areas:
       "dish remove"
       "stars stars"
+      "cheer cheer"
       "overall overall";
     align-items: center;
     gap: $space-1 $space-3;
@@ -151,6 +152,7 @@
       grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-areas:
         "dish stars remove"
+        "cheer cheer cheer"
         "overall overall overall";
     }
   }
@@ -173,6 +175,16 @@
   }
 
   &__stars { grid-area: stars; }
+
+  // The vote's answer or the nudge, across the row, under the stars.
+  &__cheer {
+    grid-area: cheer;
+
+    @media (min-width: $bp-tablet) {
+      justify-content: flex-end;
+      text-align: right;
+    }
+  }
 
   // Away from the stars, so a child aiming for one does not hit it.
   &__remove {
@@ -261,7 +273,11 @@
     letter-spacing: 1px;
   }
 
-  &__anon-off { color: var(--outline-variant); }
+  // The stars not given, as outlines: a dim glyph alone barely shows.
+  &__anon-off {
+    color: transparent;
+    -webkit-text-stroke: 1px var(--outline);
+  }
 
   &__error {
     grid-column: 1 / -1;

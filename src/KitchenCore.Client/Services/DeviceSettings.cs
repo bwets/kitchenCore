@@ -22,6 +22,9 @@ public sealed class DeviceSettings(IJSRuntime js)
     /// <summary>The lunch votes page's sort: "asc", or nothing for descending.</summary>
     public const string VotesSortKey = "kitchencore.votes.sort";
 
+    /// <summary>The last line shown after a vote, so the next one is a different one.</summary>
+    public const string VotesLastCheerKey = "kitchencore.votes.lastCheer";
+
     public async Task<string?> GetAsync(string key)
     {
         try
