@@ -314,7 +314,106 @@ public static class MenuEndpoints
             sync.NotifyAnonymous();
             return Results.Ok(votes.Ratings(vote.Title).FirstOrDefault());
         }).RequireRole(Section.Menu, SectionRole.Viewer);
+
+        // A person taking back their rating of a dish (every date, loose title).
+        // Only the device tied to that person may, or an admin: the device is
+        // looked at for that check and nothing else -- the commit is still the
+        // neutral one, and nothing about it is written down.
+        menu.MapDelete("/votes", async (
+            VoteStore votes,
+            GitSyncService sync,
+            DeviceContext devices,
+            AppConfigLoader config,
+            string title,
+            string by,
+            CancellationToken cancellationToken) =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return Results.BadRequest(new { error = "A dish title is required." });
+            }
+
+            if (!DevicePersons.TryNormalize(config.Current.People, by, out var person) || person is null || DevicePersons.IsAnonymous(person))
+            {
+                return Results.BadRequest(new { error = "'by' must be one of the configured people." });
+            }
+
+            var identity = devices.Current;
+
+            if (!identity.Admin && !string.Equals(identity.Person, person, StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Problem(
+                    title: "Only that person's device, or an admin, can remove their vote.",
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var result = await votes.RemoveNamedAsync(title, person, cancellationToken);
+
+            if (!result.Success)
+            {
+                return Results.Problem(
+                    title: "The vote could not be removed.",
+                    detail: result.Error,
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            if (result.Removed == 0)
+            {
+                return Results.NotFound(new { error = "That person has no vote for this dish." });
+            }
+
+            sync.NotifyAnonymous();
+            return Results.Ok(RatingOrEmpty(votes, title));
+        }).RequireRole(Section.Menu, SectionRole.Viewer);
+
+        // An admin looking at a dish's anonymous votes, to remove one.
+        menu.MapGet("/votes/anonymous", (VoteStore votes, string title) =>
+                string.IsNullOrWhiteSpace(title)
+                    ? Results.BadRequest(new { error = "A dish title is required." })
+                    : Results.Ok(votes.AnonymousVotes(title)))
+            .RequireRole(Section.Menu, SectionRole.Viewer)
+            .RequireAdmin();
+
+        // Votes have no ids: the ordinal from the list above, guarded by the dish,
+        // the stars and the day. A stale guard removes nothing (404).
+        menu.MapDelete("/votes/anonymous/{ordinal:int}", async (
+            VoteStore votes,
+            GitSyncService sync,
+            int ordinal,
+            string title,
+            int stars,
+            DateOnly? at,
+            CancellationToken cancellationToken) =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return Results.BadRequest(new { error = "A dish title is required." });
+            }
+
+            var result = await votes.RemoveAnonymousAsync(ordinal, title, stars, at, cancellationToken);
+
+            if (!result.Success)
+            {
+                return Results.Problem(
+                    title: "The vote could not be removed.",
+                    detail: result.Error,
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            if (result.Removed == 0)
+            {
+                return Results.NotFound(new { error = "That vote is no longer there; reload the list." });
+            }
+
+            sync.NotifyAnonymous();
+            return Results.Ok(RatingOrEmpty(votes, title));
+        }).RequireRole(Section.Menu, SectionRole.Viewer)
+          .RequireAdmin();
     }
+
+    /// <summary>The dish's rating after a removal; all zeros once no vote is left.</summary>
+    private static DishRating RatingOrEmpty(VoteStore votes, string title) =>
+        votes.Ratings(title).FirstOrDefault() ?? new DishRating { Title = title.Trim(), Key = DishTitles.Key(title) };
 
     /// <summary>
     /// What a client may leave out or send loosely: a null list, an article with

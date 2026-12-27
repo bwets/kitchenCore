@@ -129,6 +129,8 @@
   <data name="Admin_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Admin_Pending" xml:space="preserve"><value>pending</value></data>
   <data name="Admin_IsAdmin" xml:space="preserve"><value>admin</value></data>
+  <data name="Admin_Person" xml:space="preserve"><value>Person</value></data>
+  <data name="Admin_PersonNone" xml:space="preserve"><value>Not set</value></data>
   <data name="Role_None" xml:space="preserve"><value>No access</value></data>
   <data name="Role_Viewer" xml:space="preserve"><value>View</value></data>
   <data name="Role_Requestor" xml:space="preserve"><value>Request</value></data>
@@ -246,13 +248,37 @@
   <data name="Nav_Votes" xml:space="preserve"><value>Votes</value></data>
   <data name="Votes_Title" xml:space="preserve"><value>Lunch votes</value></data>
   <data name="Votes_Intro" xml:space="preserve"><value>Rate the lunches. A new rating replaces your previous one.</value></data>
-  <data name="Votes_PickPerson" xml:space="preserve"><value>Choose who you are to start rating.</value></data>
   <data name="Votes_Resort" xml:space="preserve"><value>Re-sort</value></data>
   <data name="Votes_Empty" xml:space="preserve"><value>No lunch to rate yet.</value></data>
   <data name="Votes_LoadFailed" xml:space="preserve"><value>The lunches could not be loaded.</value></data>
   <data name="Votes_ServedOnce" xml:space="preserve"><value>Served once, on {0}</value></data>
   <data name="Votes_ServedMany" xml:space="preserve"><value>Served {0} times, last on {1}</value></data>
   <data name="Votes_NotOnFile" xml:space="preserve"><value>No lunch on file</value></data>
+  <data name="Votes_As" xml:space="preserve"><value>You are voting as {0}.</value></data>
+  <data name="Votes_AskTitle" xml:space="preserve"><value>Who uses this device?</value></data>
+  <data name="Votes_AskText" xml:space="preserve"><value>Ratings from here will go under this name. Only an admin can change it afterwards.</value></data>
+  <data name="Votes_AskAnonymousHint" xml:space="preserve"><value>Anonymous: a shared device, where whoever holds it chooses who is voting each time.</value></data>
+  <data name="Votes_AskFailed" xml:space="preserve"><value>That could not be saved. Try again.</value></data>
+  <data name="Votes_AnonymousHint" xml:space="preserve"><value>Anonymous votes are added to the totals; they never replace an earlier one.</value></data>
+  <data name="Votes_FilterLabel" xml:space="preserve"><value>Show</value></data>
+  <data name="Votes_FilterAll" xml:space="preserve"><value>All</value></data>
+  <data name="Votes_FilterRated" xml:space="preserve"><value>Rated</value></data>
+  <data name="Votes_FilterNotRated" xml:space="preserve"><value>Not rated</value></data>
+  <data name="Votes_SortDesc" xml:space="preserve"><value>Best first</value></data>
+  <data name="Votes_SortAsc" xml:space="preserve"><value>Worst first</value></data>
+  <data name="Votes_SortHint" xml:space="preserve"><value>Sorted by your rating; the dishes you have not rated come last.</value></data>
+  <data name="Votes_Totals" xml:space="preserve"><value>Show totals</value></data>
+  <data name="Votes_NoneMatch" xml:space="preserve"><value>No dish matches this filter.</value></data>
+  <data name="Votes_Remove" xml:space="preserve"><value>Remove my rating</value></data>
+  <data name="Votes_RemoveAsk" xml:space="preserve"><value>Remove your rating?</value></data>
+  <data name="Votes_RemoveYes" xml:space="preserve"><value>Remove</value></data>
+  <data name="Votes_RemoveNo" xml:space="preserve"><value>Keep</value></data>
+  <data name="Votes_RemoveFailed" xml:space="preserve"><value>The rating could not be removed.</value></data>
+  <data name="Votes_Anonymous" xml:space="preserve"><value>Anonymous: {0}</value></data>
+  <data name="Votes_AnonymousDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Votes_AnonymousConfirm" xml:space="preserve"><value>Confirm</value></data>
+  <data name="Votes_AnonymousStale" xml:space="preserve"><value>That vote had changed; the list was reloaded.</value></data>
+  <data name="Votes_AnonymousNoDay" xml:space="preserve"><value>no date</value></data>
   <data name="Articles_Label" xml:space="preserve"><value>Articles to order</value></data>
   <data name="Articles_Title" xml:space="preserve"><value>Product</value></data>
   <data name="Articles_Url" xml:space="preserve"><value>Product link</value></data>

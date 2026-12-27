@@ -29,14 +29,43 @@ public static class AuthEndpoints
             return Results.Ok(await store.RegisterAsync(request, cancellationToken));
         });
 
+        // Who uses this device, said by the device itself -- once. A device that
+        // has a person already is refused (409): from then on it is the admin's.
+        auth.MapPut("/me/person", async (
+            DeviceStore store,
+            DevicePersonClaim claim,
+            HttpContext http,
+            CancellationToken cancellationToken) =>
+            await store.ClaimPersonAsync(http.Request.Headers[DeviceContext.HeaderName].FirstOrDefault(), claim.Person, cancellationToken) switch
+            {
+                PersonClaimResult.Set => Results.Ok(),
+                PersonClaimResult.AlreadySet => Results.Problem(
+                    title: "This device already says who uses it; only an admin can change it.",
+                    statusCode: StatusCodes.Status409Conflict),
+                PersonClaimResult.Invalid => Results.BadRequest(new { error = "'person' must be one of the configured people, or 'anonymous'." }),
+                _ => Results.NotFound(),
+            }).RequireRole(Section.Menu, SectionRole.Viewer);
+
         var admin = app.MapGroup("/api/admin/devices").RequireAdmin();
 
         admin.MapGet("/", (DeviceStore store) => Results.Ok(store.List()));
 
-        admin.MapPatch("/{id}", async (DeviceStore store, string id, DeviceUpdate update, CancellationToken cancellationToken) =>
-            await store.UpdateAsync(id, update, cancellationToken)
+        admin.MapPatch("/{id}", async (
+            DeviceStore store,
+            AppConfigLoader config,
+            string id,
+            DeviceUpdate update,
+            CancellationToken cancellationToken) =>
+        {
+            if (update.Person is { } person && !DevicePersons.TryNormalize(config.Current.People, person, out _))
+            {
+                return Results.BadRequest(new { error = "'person' must be one of the configured people, 'anonymous', or empty to clear it." });
+            }
+
+            return await store.UpdateAsync(id, update, cancellationToken)
                 ? Results.Ok()
-                : Results.NotFound());
+                : Results.NotFound();
+        });
 
         admin.MapDelete("/{id}", async (DeviceStore store, string id, CancellationToken cancellationToken) =>
             await store.RevokeAsync(id, cancellationToken)

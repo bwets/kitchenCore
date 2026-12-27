@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject VoteClient Votes
+@inject AuthService Auth
 @inject DeviceSettings Settings
 @inject SystemStatusService Status
 @inject IStringLocalizer<Strings> L
@@ -9,7 +10,8 @@
 
     Who is voting is the voter's own choice among the family, or nobody: the
     device is never sent, so a vote cannot be traced back to the phone it came
-    from. The last choice is remembered on this device, Anonymous by default.
+    from. The last choice is remembered on this device; with none, the device's
+    own person (Identity.Person) when it has one, else Anonymous.
     A tap on a star is the vote; there is no confirm step. Under a person's name
     the stars show that person's current rating of the dish, and a tap replaces
     it (the server keeps one vote per person per dish). Anonymously, voting
@@ -124,8 +126,10 @@
     {
         Votes.Changed += OnChanged;
 
-        // Only a key that is still a configured person; anything else is anonymous.
-        var stored = await Settings.GetAsync(DeviceSettings.VoterKey);
+        // A remembered choice first (Anonymous is remembered as such); nothing
+        // remembered, the device's person if it is one. Only a key that is still
+        // a configured person counts; anything else is anonymous.
+        var stored = await Settings.GetAsync(DeviceSettings.VoterKey) ?? Auth.Identity.Person;
         _voter = People.FirstOrDefault(p => string.Equals(p.Key, stored, StringComparison.OrdinalIgnoreCase))?.Key;
 
         await Votes.LoadAsync();
@@ -145,7 +149,7 @@
     {
         _voter = key;
         _message = null;
-        await Settings.SetAsync(DeviceSettings.VoterKey, key);
+        await Settings.SetAsync(DeviceSettings.VoterKey, key ?? DevicePersons.Anonymous);
     }
 
     private async Task VoteAsync(int stars)

@@ -106,18 +106,57 @@ public sealed record LunchDish
 
     /// <summary>Per person key, for the people who rated it under their name.</summary>
     public Dictionary<string, VoteTally> ByPerson { get; init; } = [];
+
+    /// <summary>The votes given without a name.</summary>
+    public VoteTally Anonymous { get; init; } = new();
 }
 
 /// <summary>
-/// The lunch votes page's order for one person: the dishes they like best first
-/// (5 stars, then 4, then 3), then the ones they have not rated (best overall
-/// average, then most served), then the ones they rated 1 or 2, lowest last.
+/// One anonymous vote, for an admin who wants to remove it
+/// (GET /api/menu/votes/anonymous?title=...). Votes have no ids, so it is
+/// addressed like a request or a shopping item: its <see cref="Ordinal"/> in
+/// votes.yaml, guarded by the dish, the stars and the day, so a file that moved
+/// meanwhile cannot make the wrong vote go.
+/// </summary>
+public sealed record AnonymousVote
+{
+    /// <summary>0-based position in votes.yaml's sequence.</summary>
+    public required int Ordinal { get; init; }
+
+    public required int Stars { get; init; }
+
+    /// <summary>The day it was given, if the file says.</summary>
+    public DateOnly? At { get; init; }
+
+    /// <summary>The dated meal it was given from, if any.</summary>
+    public DateOnly? Meal { get; init; }
+
+    public string? Slot { get; init; }
+}
+
+/// <summary>Which rows the lunch votes page shows, relative to the person voting.</summary>
+public enum LunchDishFilter
+{
+    All,
+    Rated,
+    NotRated,
+}
+
+/// <summary>
+/// The lunch votes page's filter and sort, for whoever is voting.
+///
+/// The sort key is the person's own rating of the dish. Descending: their best
+/// first; ascending: their worst first. Ties go by the overall average, then by
+/// times served, in the same direction, then by title. Dishes the person has not
+/// rated have no place in that ranking, so they come **after** the rated ones in
+/// both directions, best overall average and most served first -- the likeliest
+/// next ones to rate.
+///
+/// With nobody named (an Anonymous voter) the sort key is the overall average,
+/// a dish nobody voted for counts as not rated, and the filter does not apply.
 /// </summary>
 public static class LunchDishOrder
 {
-    /// <summary>From this many stars a rated dish sorts above the unrated ones.</summary>
-    public const int LikedFrom = 3;
-
     /// <summary>The person's rating of the dish (their average, if hand-editing left several), or null.</summary>
     public static double? RatingOf(LunchDish dish, string? person) =>
         person is null
@@ -131,15 +170,46 @@ public static class LunchDishOrder
     public static int? StarsOf(LunchDish dish, string? person) =>
         RatingOf(dish, person) is { } rating ? (int)Math.Round(rating, MidpointRounding.AwayFromZero) : null;
 
-    public static IReadOnlyList<LunchDish> For(IEnumerable<LunchDish> dishes, string? person) =>
-    [
-        .. dishes
-            .Select(d => (Dish: d, Rating: RatingOf(d, person)))
-            .OrderBy(d => d.Rating switch { null => 1, >= LikedFrom => 0, _ => 2 })
-            .ThenByDescending(d => d.Rating ?? 0)
-            .ThenByDescending(d => d.Dish.Average)
+    /// <summary>
+    /// The dishes to show, in order. <paramref name="person"/> null is an
+    /// anonymous voter: ranked by the overall average, never filtered.
+    /// </summary>
+    public static IReadOnlyList<LunchDish> For(
+        IEnumerable<LunchDish> dishes,
+        string? person,
+        LunchDishFilter filter = LunchDishFilter.All,
+        bool ascending = false)
+    {
+        var keyed = dishes
+            .Select(d => (Dish: d, Key: SortKey(d, person)))
+            .Where(d => person is null || filter switch
+            {
+                LunchDishFilter.Rated => d.Key is not null,
+                LunchDishFilter.NotRated => d.Key is null,
+                _ => true,
+            })
+            .ToList();
+
+        var rated = keyed.Where(d => d.Key is not null);
+
+        var ranked = ascending
+            ? rated.OrderBy(d => d.Key).ThenBy(d => d.Dish.Average).ThenBy(d => d.Dish.TimesServed)
+            : rated.OrderByDescending(d => d.Key).ThenByDescending(d => d.Dish.Average).ThenByDescending(d => d.Dish.TimesServed);
+
+        var unrated = keyed
+            .Where(d => d.Key is null)
+            .OrderByDescending(d => d.Dish.Average)
             .ThenByDescending(d => d.Dish.TimesServed)
-            .ThenBy(d => d.Dish.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Select(d => d.Dish),
-    ];
+            .ThenBy(d => d.Dish.Title, StringComparer.CurrentCultureIgnoreCase);
+
+        return
+        [
+            .. ranked.ThenBy(d => d.Dish.Title, StringComparer.CurrentCultureIgnoreCase).Select(d => d.Dish),
+            .. unrated.Select(d => d.Dish),
+        ];
+    }
+
+    /// <summary>What the dish is ranked by: the person's rating, or with nobody named the overall average.</summary>
+    private static double? SortKey(LunchDish dish, string? person) =>
+        person is null ? (dish.Count > 0 ? dish.Average : null) : RatingOf(dish, person);
 }

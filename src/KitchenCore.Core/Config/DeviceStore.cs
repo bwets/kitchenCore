@@ -19,6 +19,27 @@ public sealed class DeviceRecord
 
     /// <summary>Role per section, keyed by the lowercase section name.</summary>
     public Dictionary<string, SectionRole> Sections { get; set; } = [];
+
+    /// <summary>
+    /// Who uses the device: a configured person's key, <c>anonymous</c>
+    /// (<see cref="DevicePersons.Anonymous"/>), or absent while nobody has said.
+    /// </summary>
+    public string? Person { get; set; }
+}
+
+/// <summary>What became of a device saying who uses it.</summary>
+public enum PersonClaimResult
+{
+    Set,
+
+    /// <summary>The device has a person already; only an admin changes it.</summary>
+    AlreadySet,
+
+    /// <summary>Not a configured person nor anonymous.</summary>
+    Invalid,
+
+    /// <summary>No such device.</summary>
+    Unknown,
 }
 
 /// <summary>Contents of config/devices.yaml, keyed by the hash of each token.</summary>
@@ -74,6 +95,7 @@ public sealed class DeviceStore(KitchenPaths paths, AppConfigLoader config)
             Approved = device.Approved,
             Admin = device.Admin,
             Sections = device.Approved ? new Dictionary<string, SectionRole>(device.Sections) : [],
+            Person = PersonOf(device),
         };
     }
 
@@ -139,6 +161,7 @@ public sealed class DeviceStore(KitchenPaths paths, AppConfigLoader config)
                 Admin = pair.Value.Admin,
                 CreatedAt = pair.Value.CreatedAt,
                 Sections = new Dictionary<string, SectionRole>(pair.Value.Sections),
+                Person = PersonOf(pair.Value),
             })
             .OrderByDescending(d => d.CreatedAt)
             .ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase),
@@ -175,11 +198,64 @@ public sealed class DeviceStore(KitchenPaths paths, AppConfigLoader config)
                 device.Sections = new Dictionary<string, SectionRole>(sections);
             }
 
+            // Empty clears it; something that is not a person is left alone (the
+            // endpoint refuses it before it gets here).
+            if (update.Person is { } person && DevicePersons.TryNormalize(config.Current.People, person, out var normalized))
+            {
+                device.Person = normalized;
+            }
+
             applied = true;
         }, cancellationToken);
 
         return applied;
     }
+
+    /// <summary>
+    /// A device saying who uses it, the once: only while it has no person (or one
+    /// config no longer has). After that the person is the admin's to change, so a
+    /// phone cannot become a sibling's and remove the sibling's votes.
+    /// </summary>
+    public async Task<PersonClaimResult> ClaimPersonAsync(string? token, string? person, CancellationToken cancellationToken = default)
+    {
+        if (!DevicePersons.TryNormalize(config.Current.People, person, out var normalized) || normalized is null)
+        {
+            return PersonClaimResult.Invalid;
+        }
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return PersonClaimResult.Unknown;
+        }
+
+        var result = PersonClaimResult.Unknown;
+
+        await MutateAsync(file =>
+        {
+            if (!file.Devices.TryGetValue(Hash(token), out var device))
+            {
+                return;
+            }
+
+            if (PersonOf(device) is not null)
+            {
+                result = PersonClaimResult.AlreadySet;
+                return;
+            }
+
+            device.Person = normalized;
+            result = PersonClaimResult.Set;
+        }, cancellationToken);
+
+        return result;
+    }
+
+    /// <summary>
+    /// The device's person as config spells it, <see cref="DevicePersons.Anonymous"/>,
+    /// or null -- also for a key config no longer has, so that device is asked again.
+    /// </summary>
+    private string? PersonOf(DeviceRecord device) =>
+        DevicePersons.TryNormalize(config.Current.People, device.Person, out var person) ? person : null;
 
     /// <summary>Removes a device entirely, revoking its token.</summary>
     public async Task<bool> RevokeAsync(string id, CancellationToken cancellationToken = default)

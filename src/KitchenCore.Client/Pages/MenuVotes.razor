@@ -1,23 +1,27 @@
 @page "/menu/votes"
 @implements IDisposable
 @inject VoteClient Votes
+@inject AuthService Auth
 @inject DeviceSettings Settings
 @inject SystemStatusService Status
 @inject IStringLocalizer<Strings> L
 
 @*
-    Rate the lunches, one person at a time.
+    Rate the lunches.
 
-    Not anonymous, unlike the star control on a meal: the voter picks who they
-    are first (remembered on this device, shared with the star control), and
-    every vote goes through the ordinary POST /api/menu/votes under that name, so
-    it replaces the person's previous rating of the dish. Git still commits the
-    votes on their own under a neutral name.
+    Who votes comes from the device (Identity.Person), not from a choice on the
+    page. A device tied to a person votes as that person: no selector, each row
+    shows their own stars, a tap replaces their rating, and they can take it
+    back. A device tied to Anonymous is a shared one: a G / A / O / C / Anonyme
+    bar, Anonyme selected on every load (the next person to pick the tablet up
+    should not vote as the last one), anonymous votes added like the meal
+    dialog's. A device with nothing set asks once; afterwards only an admin
+    changes it. Git still commits the votes on their own under a neutral name.
 
-    The order is the person's taste: liked first, unrated next, disliked last
-    (LunchDishOrder). It is worked out on load and when the person changes, never
-    after a tap -- a row jumping away under a child's finger is worse than a
-    stale order -- and a Re-sort button appears once it is stale.
+    The order (filter and sort, LunchDishOrder) is worked out on load and when a
+    control or the voter changes, never after a tap -- a row jumping away under
+    a child's finger is worse than a stale order -- and a Re-sort button appears
+    once it is stale.
 *@
 
 <PageTitle>@L["Votes_Title"] · @L["AppName"]</PageTitle>
@@ -25,41 +29,130 @@
 <div class="dish-votes">
     <header class="dish-votes__head">
         <h1 class="dish-votes__title">@L["Votes_Title"]</h1>
-        <p class="dish-votes__intro">@L["Votes_Intro"]</p>
 
-        <div class="dish-votes__bar">
+        @if (Mode == VoterMode.Own)
+        {
+            <p class="dish-votes__intro">@L["Votes_Intro"] @string.Format(L["Votes_As"], Display(_voter))</p>
+        }
+        else if (Mode == VoterMode.Shared)
+        {
+            @* "Replaces your previous one" is only true under a name. *@
+            @if (_voter is not null)
+            {
+                <p class="dish-votes__intro">@L["Votes_Intro"]</p>
+            }
+
             <div class="dish-votes__who" role="radiogroup" aria-label="@L["Vote_Who"]">
                 @foreach (var person in People)
                 {
                     var key = person.Key;
                     <button type="button" role="radio"
-                            class="eater @(_person == key ? "is-on" : null)"
+                            class="eater @(_voter == key ? "is-on" : null)"
                             title="@person.Display"
-                            aria-checked="@(_person == key ? "true" : "false")"
-                            @onclick="() => ChooseAsync(key)">
+                            aria-checked="@(_voter == key ? "true" : "false")"
+                            @onclick="() => ChooseVoter(key)">
                         @key
                     </button>
                 }
+                <button type="button" role="radio"
+                        class="eater dish-votes__anonymous @(_voter is null ? "is-on" : null)"
+                        aria-checked="@(_voter is null ? "true" : "false")"
+                        @onclick="() => ChooseVoter(null)">
+                    @L["Vote_Anonymous"]
+                </button>
             </div>
 
-            @if (_stale && _person is not null)
+            @if (_voter is null)
             {
-                <button type="button" class="week-bar__button" @onclick="Resort">@L["Votes_Resort"]</button>
+                <p class="dish-votes__note dish-votes__small">@L["Votes_AnonymousHint"]</p>
             }
-        </div>
+        }
+
+        @if (Mode != VoterMode.Unset && _dishes is { Count: > 0 })
+        {
+            <div class="dish-votes__bar">
+                @if (_voter is not null)
+                {
+                    <div class="dish-votes__filter" role="radiogroup" aria-label="@L["Votes_FilterLabel"]">
+                        @foreach (var filter in Filters)
+                        {
+                            var value = filter;
+                            <button type="button" role="radio"
+                                    class="dish-votes__segment @(_filter == value ? "is-on" : null)"
+                                    aria-checked="@(_filter == value ? "true" : "false")"
+                                    @onclick="() => SetFilterAsync(value)">
+                                @FilterLabel(value)
+                            </button>
+                        }
+                    </div>
+                }
+
+                <button type="button" class="week-bar__button"
+                        title="@(_voter is null ? null : L["Votes_SortHint"])"
+                        @onclick="ToggleSortAsync">
+                    <span aria-hidden="true">@(_ascending ? "↑" : "↓")</span>
+                    @(_ascending ? L["Votes_SortAsc"] : L["Votes_SortDesc"])
+                </button>
+
+                @if (_voter is not null)
+                {
+                    <button type="button" role="switch"
+                            class="week-bar__button dish-votes__switch @(_showTotals ? "is-on" : null)"
+                            aria-checked="@(_showTotals ? "true" : "false")"
+                            @onclick="ToggleTotalsAsync">
+                        <span class="dish-votes__knob" aria-hidden="true"></span>
+                        @L["Votes_Totals"]
+                    </button>
+                }
+
+                @if (_stale)
+                {
+                    <button type="button" class="week-bar__button is-on" @onclick="Resort">@L["Votes_Resort"]</button>
+                }
+            </div>
+        }
     </header>
 
-    @if (_dishes is null)
+    @if (Mode == VoterMode.Unset)
+    {
+        <section class="dish-votes__ask" aria-labelledby="votes-ask">
+            <h2 id="votes-ask" class="dish-votes__ask-title">@L["Votes_AskTitle"]</h2>
+            <p class="dish-votes__note">@L["Votes_AskText"]</p>
+
+            <div class="dish-votes__who">
+                @foreach (var person in People)
+                {
+                    var key = person.Key;
+                    <button type="button" class="eater" title="@person.Display" disabled="@_claiming"
+                            @onclick="() => ClaimAsync(key)">
+                        @key
+                    </button>
+                }
+                <button type="button" class="eater dish-votes__anonymous" disabled="@_claiming"
+                        @onclick="() => ClaimAsync(DevicePersons.Anonymous)">
+                    @L["Vote_Anonymous"]
+                </button>
+            </div>
+
+            <p class="dish-votes__note dish-votes__small">@L["Votes_AskAnonymousHint"]</p>
+
+            @if (_claimFailed)
+            {
+                <p class="dish-votes__error" role="status">@L["Votes_AskFailed"]</p>
+            }
+        </section>
+    }
+    else if (_dishes is null)
     {
         <p class="dish-votes__note">@(_failed ? L["Votes_LoadFailed"] : L["Loading"])</p>
     }
-    else if (_person is null)
+    else if (_dishes.Count == 0)
     {
-        <p class="dish-votes__note">@L["Votes_PickPerson"]</p>
+        <p class="dish-votes__note">@L["Votes_Empty"]</p>
     }
     else if (_order.Count == 0)
     {
-        <p class="dish-votes__note">@L["Votes_Empty"]</p>
+        <p class="dish-votes__note">@L["Votes_NoneMatch"]</p>
     }
     else
     {
@@ -67,7 +160,8 @@
             @foreach (var key in _order)
             {
                 var dish = _dishes[key];
-                var mine = LunchDishOrder.StarsOf(dish, _person) ?? 0;
+                var mine = _voter is null ? _given.GetValueOrDefault(key) : LunchDishOrder.StarsOf(dish, _voter) ?? 0;
+                var canRemove = _voter is not null && mine > 0 && CanRemoveFor(_voter);
 
                 <li class="dish-votes__row" @key="key">
                     <div class="dish-votes__dish">
@@ -89,23 +183,113 @@
                         }
                     </div>
 
-                    <span class="dish-votes__overall">
-                        @if (dish.Count > 0)
-                        {
-                            <span class="dish-vote__average" title="@string.Format(L["Vote_Summary"], dish.Average.ToString("0.0"), dish.Count)">
-                                <span aria-hidden="true">★</span> @dish.Average.ToString("0.0")
+                    @if (canRemove && _confirm != key)
+                    {
+                        <button type="button" class="dish-votes__remove"
+                                aria-label="@L["Votes_Remove"]" title="@L["Votes_Remove"]"
+                                disabled="@(_busy == key)"
+                                @onclick="() => AskRemove(key)">
+                            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none" />
+                            </svg>
+                        </button>
+                    }
+
+                    @if (canRemove && _confirm == key)
+                    {
+                        <div class="dish-votes__confirm" role="group" aria-label="@L["Votes_RemoveAsk"]">
+                            <span>@L["Votes_RemoveAsk"]</span>
+                            <span class="dish-votes__confirm-actions">
+                                <button type="button" class="button" @onclick="() => _confirm = null">@L["Votes_RemoveNo"]</button>
+                                <button type="button" class="button button--danger" disabled="@(_busy == key)"
+                                        @onclick="() => RemoveAsync(dish)">
+                                    @L["Votes_RemoveYes"]
+                                </button>
                             </span>
-                            <span>@string.Format(dish.Count == 1 ? L["Vote_CountOne"] : L["Vote_Count"], dish.Count)</span>
-                        }
-                        else
+                        </div>
+                    }
+
+                    @if (ShowTotals)
+                    {
+                        <div class="dish-votes__overall">
+                            @if (dish.Count > 0)
+                            {
+                                <span class="dish-vote__average" title="@string.Format(L["Vote_Summary"], dish.Average.ToString("0.0"), dish.Count)">
+                                    <span aria-hidden="true">★</span> @dish.Average.ToString("0.0")
+                                </span>
+                                <span>@string.Format(dish.Count == 1 ? L["Vote_CountOne"] : L["Vote_Count"], dish.Count)</span>
+
+                                @foreach (var (person, tally) in Breakdown(dish))
+                                {
+                                    <span class="dish-votes__person" title="@Display(person)">
+                                        <b>@person</b> @tally.Average.ToString("0.#")
+                                    </span>
+                                }
+
+                                @if (dish.Anonymous.Count > 0)
+                                {
+                                    @if (Auth.Identity.Admin)
+                                    {
+                                        <button type="button" class="dish-votes__anon-toggle"
+                                                aria-expanded="@(_anonOpen == key ? "true" : "false")"
+                                                @onclick="() => ToggleAnonymousAsync(dish)">
+                                            @string.Format(L["Votes_Anonymous"], dish.Anonymous.Count)
+                                            <span aria-hidden="true">@(_anonOpen == key ? "▴" : "▾")</span>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="dish-votes__person">@string.Format(L["Votes_Anonymous"], dish.Anonymous.Count)</span>
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                <span>@L["Vote_None"]</span>
+                            }
+                        </div>
+
+                        @if (_anonOpen == key)
                         {
-                            <span>@L["Vote_None"]</span>
+                            <div class="dish-votes__anon">
+                                @if (_anonStale)
+                                {
+                                    <p class="dish-votes__error" role="status">@L["Votes_AnonymousStale"]</p>
+                                }
+
+                                @if (_anonVotes is null)
+                                {
+                                    <p class="dish-votes__note dish-votes__small">@L["Loading"]</p>
+                                }
+                                else
+                                {
+                                    <ul class="dish-votes__anon-list">
+                                        @foreach (var vote in _anonVotes)
+                                        {
+                                            var item = vote;
+                                            var armed = _confirm == AnonKey(key, item);
+                                            <li class="dish-votes__anon-item">
+                                                <span class="dish-votes__anon-stars" role="img"
+                                                      aria-label="@string.Format(item.Stars == 1 ? L["Vote_StarOne"] : L["Vote_StarMany"], item.Stars)">
+                                                    @(new string('★', item.Stars))<span class="dish-votes__anon-off">@(new string('★', 5 - item.Stars))</span>
+                                                </span>
+                                                <span class="dish-votes__served">@(item.At is { } at ? at.ToString("d MMM yyyy") : L["Votes_AnonymousNoDay"])</span>
+                                                <button type="button" class="button @(armed ? "button--danger" : null)"
+                                                        disabled="@(_busy == key)"
+                                                        @onclick="() => DeleteAnonymousAsync(dish, item)">
+                                                    @(armed ? L["Votes_AnonymousConfirm"] : L["Votes_AnonymousDelete"])
+                                                </button>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
                         }
-                    </span>
+                    }
 
                     @if (_failedKey == key)
                     {
-                        <p class="dish-vote__message dish-votes__error" role="status">@L["Vote_Failed"]</p>
+                        <p class="dish-vote__message dish-votes__error" role="status">@_failedMessage</p>
                     }
                 </li>
             }
@@ -114,25 +298,80 @@
 </div>
 
 @code {
+    /// <summary>How this device says who is voting.</summary>
+    private enum VoterMode
+    {
+        /// <summary>Nothing set yet: ask once.</summary>
+        Unset,
+
+        /// <summary>Tied to Anonymous: a shared device with the voter bar.</summary>
+        Shared,
+
+        /// <summary>Tied to a person, who is the voter.</summary>
+        Own,
+    }
+
+    private static readonly LunchDishFilter[] Filters = [LunchDishFilter.All, LunchDishFilter.Rated, LunchDishFilter.NotRated];
+
+    /// <summary>The slot the page rates, as the server's LunchDishesView has it.</summary>
+    private const string LunchSlot = "lunch";
+
     private Dictionary<string, LunchDish>? _dishes;
     private List<string> _order = [];
-    private string? _person;
+
+    /// <summary>Who the votes go under: a person's key, or null for anonymous.</summary>
+    private string? _voter;
+
+    /// <summary>The device's person as config spells it, <see cref="DevicePersons.Anonymous"/>, or null.</summary>
+    private string? _devicePerson;
+
+    private LunchDishFilter _filter = LunchDishFilter.All;
+    private bool _ascending;
+    private bool _showTotals;
+
     private bool _failed;
     private bool _stale;
+    private bool _claiming;
+    private bool _claimFailed;
     private string? _busy;
     private string? _failedKey;
+    private string? _failedMessage;
+
+    /// <summary>The row key, or "key|ordinal" for an anonymous vote, waiting for a second tap to remove.</summary>
+    private string? _confirm;
+
+    /// <summary>Anonymous stars just given per dish, shown filled: there is no "own" anonymous rating.</summary>
+    private readonly Dictionary<string, int> _given = [];
+
+    private string? _anonOpen;
+    private List<AnonymousVote>? _anonVotes;
+    private bool _anonStale;
 
     private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
+    private VoterMode Mode => _devicePerson switch
+    {
+        null => VoterMode.Unset,
+        DevicePersons.Anonymous => VoterMode.Shared,
+        _ => VoterMode.Own,
+    };
+
+    /// <summary>The totals always show for an anonymous voter: there is no own rating to show instead.</summary>
+    private bool ShowTotals => _showTotals || _voter is null;
 
     protected override async Task OnInitializedAsync()
     {
         Status.Changed += OnChanged;
+        Auth.Changed += OnIdentityChanged;
         await Status.GetAsync();
 
-        // The voter the star control remembers, if it is a person: there is no
-        // anonymous choice here.
-        var stored = await Settings.GetAsync(DeviceSettings.VoterKey);
-        _person = People.FirstOrDefault(p => string.Equals(p.Key, stored, StringComparison.OrdinalIgnoreCase))?.Key;
+        _showTotals = await Settings.GetAsync(DeviceSettings.VotesTotalsKey) == "on";
+        _ascending = await Settings.GetAsync(DeviceSettings.VotesSortKey) == "asc";
+        _filter = Enum.TryParse<LunchDishFilter>(await Settings.GetAsync(DeviceSettings.VotesFilterKey), out var filter)
+            ? filter
+            : LunchDishFilter.All;
+
+        ApplyIdentity();
 
         var dishes = await Votes.LunchDishesAsync();
         _failed = dishes is null;
@@ -140,35 +379,117 @@
         Resort();
     }
 
-    private async Task ChooseAsync(string key)
+    /// <summary>Reads the device's person; on a shared device Anonyme is the voter until someone picks a name.</summary>
+    private void ApplyIdentity()
     {
-        _person = key;
-        _failedKey = null;
+        var person = Auth.Identity.Person;
+
+        _devicePerson = DevicePersons.IsAnonymous(person)
+            ? DevicePersons.Anonymous
+            : People.FirstOrDefault(p => string.Equals(p.Key, person, StringComparison.OrdinalIgnoreCase))?.Key;
+
+        _voter = Mode == VoterMode.Own ? _devicePerson : null;
+    }
+
+    private void OnIdentityChanged() => InvokeAsync(() =>
+    {
+        var before = _devicePerson;
+        ApplyIdentity();
+
+        if (before != _devicePerson)
+        {
+            ClearRowState();
+            Resort();
+        }
+
+        StateHasChanged();
+    });
+
+    /// <summary>Only the device's own person, or any person for an admin -- as the server allows.</summary>
+    private bool CanRemoveFor(string person) =>
+        Auth.Identity.Admin || string.Equals(_devicePerson, person, StringComparison.OrdinalIgnoreCase);
+
+    private async Task ClaimAsync(string person)
+    {
+        _claiming = true;
+        _claimFailed = false;
+
+        // Auth.Changed brings the new person in; a refusal because one was set
+        // meanwhile (by an admin) simply shows that one.
+        _claimFailed = !await Auth.ClaimPersonAsync(person) && Auth.Identity.Person is null;
+        _claiming = false;
+    }
+
+    private void ChooseVoter(string? key)
+    {
+        _voter = key;
+        ClearRowState();
         Resort();
-        await Settings.SetAsync(DeviceSettings.VoterKey, key);
+    }
+
+    private async Task SetFilterAsync(LunchDishFilter filter)
+    {
+        _filter = filter;
+        Resort();
+        await Settings.SetAsync(DeviceSettings.VotesFilterKey, filter == LunchDishFilter.All ? null : filter.ToString());
+    }
+
+    private async Task ToggleSortAsync()
+    {
+        _ascending = !_ascending;
+        Resort();
+        await Settings.SetAsync(DeviceSettings.VotesSortKey, _ascending ? "asc" : null);
+    }
+
+    private async Task ToggleTotalsAsync()
+    {
+        _showTotals = !_showTotals;
+
+        if (!_showTotals)
+        {
+            CloseAnonymous();
+        }
+
+        await Settings.SetAsync(DeviceSettings.VotesTotalsKey, _showTotals ? "on" : null);
     }
 
     private void Resort()
     {
-        _order = _dishes is null ? [] : [.. LunchDishOrder.For(_dishes.Values, _person).Select(d => d.Key)];
+        _order = _dishes is null ? [] : [.. LunchDishOrder.For(_dishes.Values, _voter, _filter, _ascending).Select(d => d.Key)];
         _stale = false;
+    }
+
+    private void ClearRowState()
+    {
+        _confirm = null;
+        _failedKey = null;
+        _given.Clear();
+        CloseAnonymous();
+    }
+
+    private void CloseAnonymous()
+    {
+        _anonOpen = null;
+        _anonVotes = null;
+        _anonStale = false;
     }
 
     private async Task VoteAsync(LunchDish dish, int stars)
     {
-        if (_person is null || _dishes is null)
+        if (_dishes is null)
         {
             return;
         }
 
         _busy = dish.Key;
         _failedKey = null;
+        _confirm = null;
 
         var rating = await Votes.VoteAsync(new NewVote
         {
             Title = dish.Title,
             Stars = stars,
-            By = _person,
+            By = _voter,
             Slot = LunchSlot,
         });
 
@@ -176,17 +497,150 @@
 
         if (rating is null)
         {
-            _failedKey = dish.Key;
+            Fail(dish.Key, L["Vote_Failed"]);
             return;
         }
 
-        // The row stays where it is; only its numbers change.
-        _dishes[dish.Key] = dish with { Average = rating.Average, Count = rating.Count, ByPerson = rating.ByPerson };
+        if (_voter is null)
+        {
+            _given[dish.Key] = stars;
+        }
+
+        Update(dish, rating);
+
+        if (_anonOpen == dish.Key)
+        {
+            await LoadAnonymousAsync(dish);
+        }
+    }
+
+    private void AskRemove(string key)
+    {
+        _confirm = key;
+        _failedKey = null;
+    }
+
+    private async Task RemoveAsync(LunchDish dish)
+    {
+        if (_voter is null)
+        {
+            return;
+        }
+
+        _busy = dish.Key;
+        var rating = await Votes.RemoveAsync(dish.Title, _voter);
+        _busy = null;
+        _confirm = null;
+
+        if (rating is null)
+        {
+            Fail(dish.Key, L["Votes_RemoveFailed"]);
+            return;
+        }
+
+        Update(dish, rating);
+    }
+
+    private async Task ToggleAnonymousAsync(LunchDish dish)
+    {
+        if (_anonOpen == dish.Key)
+        {
+            CloseAnonymous();
+            return;
+        }
+
+        _anonOpen = dish.Key;
+        _anonStale = false;
+        await LoadAnonymousAsync(dish);
+    }
+
+    private async Task LoadAnonymousAsync(LunchDish dish)
+    {
+        _anonVotes = null;
+        _anonVotes = await Votes.AnonymousVotesAsync(dish.Title) ?? [];
+    }
+
+    private static string AnonKey(string key, AnonymousVote vote) => $"{key}|{vote.Ordinal}";
+
+    /// <summary>A first tap arms the button, a second removes the vote.</summary>
+    private async Task DeleteAnonymousAsync(LunchDish dish, AnonymousVote vote)
+    {
+        if (_confirm != AnonKey(dish.Key, vote))
+        {
+            _confirm = AnonKey(dish.Key, vote);
+            return;
+        }
+
+        _busy = dish.Key;
+        _confirm = null;
+        var rating = await Votes.RemoveAnonymousAsync(dish.Title, vote);
+        _busy = null;
+
+        // Refused means the file moved since the list was read: show it as it is now.
+        _anonStale = rating is null;
+
+        if (rating is not null)
+        {
+            Update(dish, rating);
+
+            if (rating.Anonymous.Count == 0)
+            {
+                // Nothing left to list, and its toggle goes with the count.
+                CloseAnonymous();
+                return;
+            }
+        }
+
+        await LoadAnonymousAsync(dish);
+    }
+
+    /// <summary>The row stays where it is; only its numbers change.</summary>
+    private void Update(LunchDish dish, DishRating rating)
+    {
+        _dishes![dish.Key] = dish with
+        {
+            Average = rating.Average,
+            Count = rating.Count,
+            ByPerson = rating.ByPerson,
+            Anonymous = rating.Anonymous,
+        };
+
         _stale = true;
     }
 
-    /// <summary>The slot the page rates, as the server's LunchDishesView has it.</summary>
-    private const string LunchSlot = "lunch";
+    private void Fail(string key, string message)
+    {
+        _failedKey = key;
+        _failedMessage = message;
+    }
+
+    /// <summary>Each person's rating, in config order, then any name config no longer has.</summary>
+    private IEnumerable<(string Person, VoteTally Tally)> Breakdown(LunchDish dish)
+    {
+        var order = People.Select(p => p.Key).ToList();
+
+        int Rank(string key)
+        {
+            var index = order.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+            return index < 0 ? int.MaxValue : index;
+        }
+
+        return dish.ByPerson
+            .Where(p => p.Value.Count > 0)
+            .OrderBy(p => Rank(p.Key))
+            .ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(p => (p.Key, p.Value));
+    }
+
+    private string Display(string? key) =>
+        People.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Display ?? key ?? string.Empty;
+
+    private string FilterLabel(LunchDishFilter filter) => filter switch
+    {
+        LunchDishFilter.Rated => L["Votes_FilterRated"],
+        LunchDishFilter.NotRated => L["Votes_FilterNotRated"],
+        _ => L["Votes_FilterAll"],
+    };
 
     private string Served(LunchDish dish) => dish.LastServed is not { } last
         ? L["Votes_NotOnFile"]
@@ -196,5 +650,9 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Status.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Status.Changed -= OnChanged;
+        Auth.Changed -= OnIdentityChanged;
+    }
 }

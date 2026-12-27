@@ -128,40 +128,81 @@ public class LunchDishesTests
     public void Placeholders_are_not_dishes(string? title, bool placeholder) =>
         Assert.Equal(placeholder, DishTitles.IsPlaceholder(title));
 
-    [Fact]
-    public void A_person_sees_what_they_like_first_then_the_unrated_then_what_they_dislike()
+    private static LunchDish Dish(string title, double average, int served, params (string Person, double Stars)[] by) => new()
     {
-        LunchDish Dish(string title, double average, int served, params (string Person, double Stars)[] by) => new()
-        {
-            Title = title,
-            Key = DishTitles.Key(title),
-            TimesServed = served,
-            Average = average,
-            Count = by.Length + 1,
-            ByPerson = by.ToDictionary(b => b.Person, b => new VoteTally { Count = 1, Average = b.Stars }),
-        };
+        Title = title,
+        Key = DishTitles.Key(title),
+        TimesServed = served,
+        Average = average,
+        Count = average == 0 ? 0 : by.Length + 1,
+        ByPerson = by.ToDictionary(b => b.Person, b => new VoteTally { Count = 1, Average = b.Stars }),
+    };
 
-        var dishes = new[]
-        {
-            Dish("Chou-fleur", 2, 3, ("G", 1)),
-            Dish("Chili", 4, 2, ("G", 3)),
-            Dish("Lasagnes", 4.5, 1),
-            Dish("Quiche", 3, 9),
-            Dish("Gratin", 4, 6, ("G", 5), ("A", 1)),
-            Dish("Endives", 3, 1, ("G", 2)),
-            Dish("Pâtes", 3, 4),
-            Dish("Tartiflette", 4, 2, ("G", 4)),
-        };
+    private static readonly LunchDish[] Sample =
+    [
+        Dish("Chou-fleur", 2, 3, ("G", 1)),
+        Dish("Chili", 4, 2, ("G", 3)),
+        Dish("Lasagnes", 4.5, 1),
+        Dish("Quiche", 3, 9),
+        Dish("Gratin", 4, 6, ("G", 5), ("A", 1)),
+        Dish("Endives", 3, 1, ("G", 3)),
+        Dish("Pâtes", 3, 4),
+        Dish("Tartiflette", 4, 2, ("G", 4)),
+        Dish("Soupe", 0, 1),
+    ];
 
-        // G: 5, 4, 3 -- then unrated by average, then most served -- then 2, 1.
+    [Fact]
+    public void Descending_is_the_persons_best_first_ties_by_average_then_served_and_the_unrated_last()
+    {
+        // G: 5, 4, then the two 3s (Chili's average is higher), 1 -- then the
+        // unrated by average, then most served, the never voted last.
         Assert.Equal(
-            ["Gratin", "Tartiflette", "Chili", "Lasagnes", "Quiche", "Pâtes", "Endives", "Chou-fleur"],
-            LunchDishOrder.For(dishes, "G").Select(d => d.Title));
+            ["Gratin", "Tartiflette", "Chili", "Endives", "Chou-fleur", "Lasagnes", "Quiche", "Pâtes", "Soupe"],
+            LunchDishOrder.For(Sample, "G").Select(d => d.Title));
 
-        // A rated only the gratin, and badly; the key is matched without case.
-        Assert.Equal("Gratin", LunchDishOrder.For(dishes, "a").Last().Title);
-        Assert.Equal(1, LunchDishOrder.StarsOf(dishes[4], "a"));
-        Assert.Null(LunchDishOrder.StarsOf(dishes[2], "G"));
+        // A rated only the gratin; the key is matched without case.
+        Assert.Equal("Gratin", LunchDishOrder.For(Sample, "a")[0].Title);
+        Assert.Equal(1, LunchDishOrder.StarsOf(Sample[4], "a"));
+        Assert.Null(LunchDishOrder.StarsOf(Sample[2], "G"));
+    }
+
+    [Fact]
+    public void Ascending_is_the_persons_worst_first_and_the_unrated_still_come_after_in_the_same_order()
+    {
+        Assert.Equal(
+            ["Chou-fleur", "Endives", "Chili", "Tartiflette", "Gratin", "Lasagnes", "Quiche", "Pâtes", "Soupe"],
+            LunchDishOrder.For(Sample, "G", ascending: true).Select(d => d.Title));
+    }
+
+    [Fact]
+    public void The_filter_is_relative_to_the_persons_own_votes()
+    {
+        Assert.Equal(
+            ["Gratin", "Tartiflette", "Chili", "Endives", "Chou-fleur"],
+            LunchDishOrder.For(Sample, "G", LunchDishFilter.Rated).Select(d => d.Title));
+
+        Assert.Equal(
+            ["Lasagnes", "Quiche", "Pâtes", "Soupe"],
+            LunchDishOrder.For(Sample, "G", LunchDishFilter.NotRated).Select(d => d.Title));
+
+        Assert.Equal(
+            ["Lasagnes", "Chili", "Tartiflette", "Quiche", "Pâtes", "Endives", "Chou-fleur", "Soupe"],
+            LunchDishOrder.For(Sample, "A", LunchDishFilter.NotRated).Select(d => d.Title));
+
+        Assert.Equal(Sample.Length, LunchDishOrder.For(Sample, "G", LunchDishFilter.All).Count);
+    }
+
+    [Fact]
+    public void Anonymously_the_overall_average_ranks_and_the_filter_does_not_apply()
+    {
+        // Ties by times served; the dish nobody voted for is "not rated", so last.
+        Assert.Equal(
+            ["Lasagnes", "Gratin", "Chili", "Tartiflette", "Quiche", "Pâtes", "Endives", "Chou-fleur", "Soupe"],
+            LunchDishOrder.For(Sample, null, LunchDishFilter.Rated).Select(d => d.Title));
+
+        Assert.Equal(
+            ["Chou-fleur", "Endives", "Pâtes", "Quiche", "Chili", "Tartiflette", "Gratin", "Lasagnes", "Soupe"],
+            LunchDishOrder.For(Sample, null, LunchDishFilter.NotRated, ascending: true).Select(d => d.Title));
     }
 
     private static async Task VoteAsync(FixtureScenario scenario, string title, int stars, string by, string slot)
@@ -236,7 +277,7 @@ public sealed class LunchDishesApiTests : IAsyncLifetime
 
         var chili = dishes.EnumerateArray().Single(d => d.GetProperty("title").GetString() == "Chili");
         Assert.Equal(
-            ["title", "key", "timesServed", "lastServed", "average", "count", "byPerson"],
+            ["title", "key", "timesServed", "lastServed", "average", "count", "byPerson", "anonymous"],
             chili.EnumerateObject().Select(p => p.Name));
         Assert.Equal(DishTitles.Key("Chili"), chili.GetProperty("key").GetString());
         Assert.Equal(1, chili.GetProperty("timesServed").GetInt32());

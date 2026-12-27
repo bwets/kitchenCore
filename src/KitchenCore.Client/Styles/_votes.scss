@@ -25,13 +25,68 @@
     color: var(--on-surface-variant);
   }
 
-  // Who is voting on the left, Re-sort on the right when the order is stale.
+  // Filter, sort, totals and Re-sort: pills that wrap on a phone.
   &__bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: $space-2;
+  }
+
+  // Tous / Votés / Non votés: one segmented pill.
+  &__filter {
+    display: inline-flex;
+    border: 1px solid var(--outline-variant);
+    border-radius: $radius-full;
+    overflow: hidden;
+  }
+
+  &__segment {
+    min-height: 2.5rem;
+    padding: 0 $space-3;
+    border: none;
+    background: transparent;
+    color: var(--on-surface);
+    font-size: 0.88rem;
+    font-weight: 500;
+    cursor: pointer;
+
+    & + & { border-left: 1px solid var(--outline-variant); }
+
+    &.is-on {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      font-weight: 600;
+    }
+  }
+
+  // "Show totals": a pill with a small knob that slides when on.
+  &__switch {
+    cursor: pointer;
+  }
+
+  &__knob {
+    position: relative;
+    width: 1.9rem;
+    height: 1.1rem;
+    border-radius: $radius-full;
+    background: var(--outline-variant);
+    transition: background 0.15s;
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 0.15rem;
+      left: 0.15rem;
+      width: 0.8rem;
+      height: 0.8rem;
+      border-radius: 50%;
+      background: var(--surface);
+      transition: transform 0.15s;
+    }
+
+    .is-on & { background: var(--primary); }
+    .is-on &::after { transform: translateX(0.8rem); }
   }
 
   &__who {
@@ -46,6 +101,28 @@
     }
   }
 
+  &__anonymous.eater {
+    padding: 0 $space-3;
+    font-weight: 600;
+  }
+
+  &__small { font-size: 0.85rem; }
+
+  // The one-time "who uses this device?" card.
+  &__ask {
+    display: grid;
+    gap: $space-3;
+    padding: $space-4;
+    border: 1px solid var(--outline-variant);
+    border-radius: $radius-md;
+    background: var(--surface-container-high);
+  }
+
+  &__ask-title {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+
   &__list {
     display: grid;
     gap: $space-2;
@@ -54,13 +131,15 @@
     list-style: none;
   }
 
-  // Phone: title over stars, the average beside them. Wider: one line.
+  // Phone: title (and the remove button) over the stars, the totals below.
+  // Wider: title, stars and remove on one line, totals below.
   &__row {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "dish dish"
-      "stars overall";
+      "dish remove"
+      "stars stars"
+      "overall overall";
     align-items: center;
     gap: $space-1 $space-3;
     padding: $space-3;
@@ -70,7 +149,9 @@
 
     @media (min-width: $bp-tablet) {
       grid-template-columns: minmax(0, 1fr) auto auto;
-      grid-template-areas: "dish stars overall";
+      grid-template-areas:
+        "dish stars remove"
+        "overall overall overall";
     }
   }
 
@@ -93,16 +174,94 @@
 
   &__stars { grid-area: stars; }
 
+  // Away from the stars, so a child aiming for one does not hit it.
+  &__remove {
+    grid-area: remove;
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 1px solid var(--outline-variant);
+    border-radius: $radius-full;
+    background: transparent;
+    color: var(--on-surface-variant);
+    cursor: pointer;
+
+    &:hover { color: var(--error); border-color: var(--error); }
+  }
+
+  &__confirm {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    padding: $space-2 $space-3;
+    border-radius: $radius-sm;
+    background: var(--error-container);
+    color: var(--on-error-container);
+    font-size: 0.9rem;
+  }
+
+  &__confirm-actions {
+    display: flex;
+    gap: $space-2;
+  }
+
   &__overall {
     grid-area: overall;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    justify-content: end;
-    gap: 0 $space-2;
+    gap: $space-1 $space-3;
     color: var(--on-surface-variant);
     font-size: 0.85rem;
   }
+
+  &__person b { color: var(--on-surface); }
+
+  &__anon-toggle {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  // An admin's list of the dish's anonymous votes.
+  &__anon {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: $space-2;
+    padding-top: $space-2;
+    border-top: 1px dashed var(--outline-variant);
+  }
+
+  &__anon-list {
+    display: grid;
+    gap: $space-1;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__anon-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: $space-3;
+  }
+
+  &__anon-stars {
+    color: var(--tertiary);
+    letter-spacing: 1px;
+  }
+
+  &__anon-off { color: var(--outline-variant); }
 
   &__error {
     grid-column: 1 / -1;

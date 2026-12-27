@@ -2,9 +2,14 @@
 @page "/admin"
 @inject HttpClient Http
 @inject AuthService Auth
+@inject SystemStatusService Status
 @inject IStringLocalizer<Strings> L
 
-@* Approving devices and setting what each may do, per section. *@
+@*
+    Approving devices and setting what each may do, per section, and who uses
+    each one: a person (their votes page votes as them), Anonymous (a shared
+    device that asks who is voting), or not set (the device asks once).
+*@
 
 <PageTitle>@L["Nav_Devices"] · @L["AppName"]</PageTitle>
 
@@ -36,6 +41,7 @@ else
                         <th>@L["Admin_Device"]</th>
                         <th>@L["Admin_Menu"]</th>
                         <th>@L["Admin_Shopping"]</th>
+                        <th>@L["Admin_Person"]</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -60,6 +66,20 @@ else
 
                             <td>@RoleSelect(device, "menu")</td>
                             <td>@RoleSelect(device, "shopping")</td>
+                            <td>
+                                <select class="field__input field__input--inline"
+                                        aria-label="@L["Admin_Person"]"
+                                        @onchange="e => SetPersonAsync(device, e.Value?.ToString())">
+                                    <option value="" selected="@(device.Person is null)">@L["Admin_PersonNone"]</option>
+                                    @foreach (var person in People)
+                                    {
+                                        <option value="@person.Key" selected="@(string.Equals(device.Person, person.Key, StringComparison.OrdinalIgnoreCase))">
+                                            @(person.Name is { Length: > 0 } name ? $"{person.Key} · {name}" : person.Key)
+                                        </option>
+                                    }
+                                    <option value="@DevicePersons.Anonymous" selected="@DevicePersons.IsAnonymous(device.Person)">@L["Vote_Anonymous"]</option>
+                                </select>
+                            </td>
 
                             <td class="devices__actions">
                                 @if (!device.Approved)
@@ -89,12 +109,25 @@ else
     private static readonly SectionRole[] Roles =
         [SectionRole.None, SectionRole.Viewer, SectionRole.Requestor, SectionRole.Editor];
 
+    private IReadOnlyList<PersonDefinition> People => Status.Current?.People ?? [];
+
     protected override async Task OnInitializedAsync()
     {
         if (Auth.Identity.Admin)
         {
+            await Status.GetAsync();
             await LoadAsync();
         }
+    }
+
+    /// <summary>Empty clears it, so the device asks again.</summary>
+    private async Task SetPersonAsync(DeviceSummary device, string? person)
+    {
+        await Http.PatchAsJsonAsync($"api/admin/devices/{device.Id}", new DeviceUpdate { Person = person ?? string.Empty });
+        await LoadAsync();
+
+        // This device's own person shows at once on its votes page.
+        await Auth.RefreshAsync();
     }
 
     private async Task LoadAsync() =>

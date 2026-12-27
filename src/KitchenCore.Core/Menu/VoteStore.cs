@@ -29,6 +29,9 @@ public sealed record VoteRecord
     public string? At { get; init; }
 }
 
+/// <summary>Outcome of removing votes: how many went (0 when there was nothing to remove).</summary>
+public sealed record VoteRemoveResult(bool Success, int Removed, string? Error = null);
+
 /// <summary>Outcome of adding a vote; <see cref="Replaced"/> when it took the place of the person's earlier vote(s).</summary>
 public sealed record VoteWriteResult(bool Success, string? Error = null, bool Replaced = false);
 
@@ -170,6 +173,111 @@ public sealed class VoteStore(KitchenPaths paths, AppConfigLoader config)
         catch (IOException ex)
         {
             return new VoteWriteResult(false, ex.Message);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Removes the person's vote(s) for the dish (loose key, any date): what
+    /// <see cref="AddAsync"/> would have replaced. How many went; 0 when they had
+    /// none. A vote that never counted is not matched, as in <see cref="AddAsync"/>.
+    /// Who may ask is the endpoint's business.
+    /// </summary>
+    public async Task<VoteRemoveResult> RemoveNamedAsync(string title, string by, CancellationToken cancellationToken = default)
+    {
+        var key = DishTitles.Key(title);
+        return await RemoveAsync(votes => Earlier(votes, key, by), cancellationToken);
+    }
+
+    /// <summary>
+    /// The counted anonymous votes for the dish, with their place in the file, for
+    /// an admin deciding which to remove. In file order.
+    /// </summary>
+    public IReadOnlyList<AnonymousVote> AnonymousVotes(string title)
+    {
+        var key = DishTitles.Key(title);
+
+        return
+        [
+            .. Load().Votes
+                .Select((record, ordinal) => (Record: record, Ordinal: ordinal, Vote: Parse(record)))
+                .Where(v => v.Vote is { By: null } parsed && parsed.Key == key)
+                .Select(v => new AnonymousVote
+                {
+                    Ordinal = v.Ordinal,
+                    Stars = v.Vote!.Value.Stars,
+                    At = v.Vote.Value.At,
+                    Meal = Date(v.Record.Meal),
+                    Slot = string.IsNullOrWhiteSpace(v.Record.Slot) ? null : v.Record.Slot.Trim(),
+                }),
+        ];
+    }
+
+    /// <summary>
+    /// Removes one anonymous vote, addressed by its <paramref name="ordinal"/> in the
+    /// file and guarded by the dish (loose key), the stars and the day: if the vote
+    /// there is not that one any more -- the file moved since it was listed -- nothing
+    /// is removed. Never removes a named vote.
+    /// </summary>
+    public async Task<VoteRemoveResult> RemoveAnonymousAsync(
+        int ordinal,
+        string title,
+        int stars,
+        DateOnly? at,
+        CancellationToken cancellationToken = default)
+    {
+        var key = DishTitles.Key(title);
+
+        return await RemoveAsync(
+            votes =>
+                ordinal >= 0 && ordinal < votes.Count &&
+                Parse(votes[ordinal]) is { By: null } vote &&
+                vote.Key == key &&
+                vote.Stars == stars &&
+                vote.At == at
+                    ? [ordinal]
+                    : [],
+            cancellationToken);
+    }
+
+    /// <summary>Removes the votes at the indexes <paramref name="find"/> picks, under the gate.</summary>
+    private async Task<VoteRemoveResult> RemoveAsync(Func<List<VoteRecord>, List<int>> find, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+
+        try
+        {
+            var file = Load();
+
+            if (!file.Writable)
+            {
+                return new VoteRemoveResult(false, 0, "votes.yaml could not be read, so no vote can be removed until it is fixed.");
+            }
+
+            var found = find(file.Votes);
+
+            if (found.Count == 0)
+            {
+                return new VoteRemoveResult(true, 0);
+            }
+
+            foreach (var index in found.OrderDescending())
+            {
+                file.Votes.RemoveAt(index);
+            }
+
+            var temp = paths.VotesFile + ".tmp";
+            await File.WriteAllTextAsync(temp, Write(file.Votes), cancellationToken);
+            File.Move(temp, paths.VotesFile, overwrite: true);
+
+            return new VoteRemoveResult(true, found.Count);
+        }
+        catch (IOException ex)
+        {
+            return new VoteRemoveResult(false, 0, ex.Message);
         }
         finally
         {

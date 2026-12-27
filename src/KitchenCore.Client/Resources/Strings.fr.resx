@@ -129,6 +129,8 @@
   <data name="Admin_Revoke" xml:space="preserve"><value>Révoquer</value></data>
   <data name="Admin_Pending" xml:space="preserve"><value>en attente</value></data>
   <data name="Admin_IsAdmin" xml:space="preserve"><value>admin</value></data>
+  <data name="Admin_Person" xml:space="preserve"><value>Personne</value></data>
+  <data name="Admin_PersonNone" xml:space="preserve"><value>Non définie</value></data>
   <data name="Role_None" xml:space="preserve"><value>Aucun accès</value></data>
   <data name="Role_Viewer" xml:space="preserve"><value>Consulter</value></data>
   <data name="Role_Requestor" xml:space="preserve"><value>Demander</value></data>
@@ -246,13 +248,37 @@
   <data name="Nav_Votes" xml:space="preserve"><value>Votes</value></data>
   <data name="Votes_Title" xml:space="preserve"><value>Votes des déjeuners</value></data>
   <data name="Votes_Intro" xml:space="preserve"><value>Notez les déjeuners. Une nouvelle note remplace la précédente.</value></data>
-  <data name="Votes_PickPerson" xml:space="preserve"><value>Choisissez qui vous êtes pour commencer à noter.</value></data>
   <data name="Votes_Resort" xml:space="preserve"><value>Retrier</value></data>
   <data name="Votes_Empty" xml:space="preserve"><value>Aucun déjeuner à noter pour l’instant.</value></data>
   <data name="Votes_LoadFailed" xml:space="preserve"><value>Les déjeuners n’ont pas pu être chargés.</value></data>
   <data name="Votes_ServedOnce" xml:space="preserve"><value>Servi une fois, le {0}</value></data>
   <data name="Votes_ServedMany" xml:space="preserve"><value>Servi {0} fois, la dernière le {1}</value></data>
   <data name="Votes_NotOnFile" xml:space="preserve"><value>Aucun déjeuner enregistré</value></data>
+  <data name="Votes_As" xml:space="preserve"><value>Vous votez en tant que {0}.</value></data>
+  <data name="Votes_AskTitle" xml:space="preserve"><value>Qui utilise cet appareil ?</value></data>
+  <data name="Votes_AskText" xml:space="preserve"><value>Les notes données ici iront sous ce nom. Seul un administrateur pourra le changer ensuite.</value></data>
+  <data name="Votes_AskAnonymousHint" xml:space="preserve"><value>Anonyme : un appareil partagé, où chacun choisit à chaque fois qui vote.</value></data>
+  <data name="Votes_AskFailed" xml:space="preserve"><value>Le choix n’a pas pu être enregistré. Réessayez.</value></data>
+  <data name="Votes_AnonymousHint" xml:space="preserve"><value>Les votes anonymes s’ajoutent aux totaux ; ils ne remplacent jamais un vote précédent.</value></data>
+  <data name="Votes_FilterLabel" xml:space="preserve"><value>Afficher</value></data>
+  <data name="Votes_FilterAll" xml:space="preserve"><value>Tous</value></data>
+  <data name="Votes_FilterRated" xml:space="preserve"><value>Votés</value></data>
+  <data name="Votes_FilterNotRated" xml:space="preserve"><value>Non votés</value></data>
+  <data name="Votes_SortDesc" xml:space="preserve"><value>Meilleurs d’abord</value></data>
+  <data name="Votes_SortAsc" xml:space="preserve"><value>Moins bons d’abord</value></data>
+  <data name="Votes_SortHint" xml:space="preserve"><value>Triés selon votre note ; les plats que vous n’avez pas notés viennent à la fin.</value></data>
+  <data name="Votes_Totals" xml:space="preserve"><value>Voir les totaux</value></data>
+  <data name="Votes_NoneMatch" xml:space="preserve"><value>Aucun plat ne correspond à ce filtre.</value></data>
+  <data name="Votes_Remove" xml:space="preserve"><value>Retirer ma note</value></data>
+  <data name="Votes_RemoveAsk" xml:space="preserve"><value>Retirer votre note ?</value></data>
+  <data name="Votes_RemoveYes" xml:space="preserve"><value>Retirer</value></data>
+  <data name="Votes_RemoveNo" xml:space="preserve"><value>Garder</value></data>
+  <data name="Votes_RemoveFailed" xml:space="preserve"><value>La note n’a pas pu être retirée.</value></data>
+  <data name="Votes_Anonymous" xml:space="preserve"><value>Anonymes : {0}</value></data>
+  <data name="Votes_AnonymousDelete" xml:space="preserve"><value>Supprimer</value></data>
+  <data name="Votes_AnonymousConfirm" xml:space="preserve"><value>Confirmer</value></data>
+  <data name="Votes_AnonymousStale" xml:space="preserve"><value>Ce vote avait changé ; la liste a été rechargée.</value></data>
+  <data name="Votes_AnonymousNoDay" xml:space="preserve"><value>sans date</value></data>
   <data name="Articles_Label" xml:space="preserve"><value>Articles à commander</value></data>
   <data name="Articles_Title" xml:space="preserve"><value>Produit</value></data>
   <data name="Articles_Url" xml:space="preserve"><value>Lien du produit</value></data>

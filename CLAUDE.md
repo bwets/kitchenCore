@@ -90,7 +90,20 @@ file (new stars, spelling, meal, slot, day) and any further ones left by
 hand-editing are removed; a vote that never counted (seven stars) is not matched
 and stays. Reading counts what the file holds and never rewrites it. **Anonymous**
 votes are always appended -- anonymity matters more than a tamper-proof count. The
-star control shows the chosen person's current rating, so a tap visibly changes it.
+star control shows the chosen person's current rating, so a tap visibly changes it;
+with nothing remembered on the device it defaults to the device's person.
+
+Removing votes. `DELETE /api/menu/votes?title=...&by=G` removes that person's
+counted vote(s) for the dish key (what a new named vote would replace); allowed
+only to a device whose person is G, or to an admin (403 otherwise, 404 when there
+is nothing to remove). Anonymous votes have no ids, so an admin addresses one like a
+request: `GET /api/menu/votes/anonymous?title=...` lists `[{ordinal, stars, at,
+meal, slot}]` (ordinal = 0-based place in votes.yaml), and
+`DELETE /api/menu/votes/anonymous/{ordinal}?title=...&stars=4&at=2026-12-20`
+removes it only if the vote there is still anonymous with that dish key, stars and
+day (else 404, nothing removed). Both are `RequireAdmin`. All three answer with the
+dish's new rating (all zeros once no vote is left), commit through
+`NotifyAnonymous()`, and use the device only for the permission check.
 **The device is never recorded**: not in the file, not in a log
 line, not in git -- `GitSyncService` commits `menu/votes.yaml` on its own first
 (`git commit -- menu/votes.yaml`, author "KitchenCore votes", via
@@ -98,6 +111,17 @@ line, not in git -- `GitSyncService` commits `menu/votes.yaml` on its own first
 commit, so a vote can never be squashed into a commit carrying a name. A vote
 that makes no sense when hand-edited is a DataIssue, left out of the ratings, and
 kept on the next write; a file that does not parse is never written over.
+
+A device can carry a **person** (`person:` in config/devices.yaml, through
+`DeviceRecord`/`DeviceUpdate`, exposed as `Identity.Person` on `/api/auth/me` and
+`DeviceSummary.Person` in the Admin list): a configured person's key, `anonymous`
+(`DevicePersons.Anonymous`, a shared device), or absent = not said yet. The admin
+sets or clears it (`PATCH /api/admin/devices/{id}` with `person`: a key,
+`anonymous`, or `""` to clear; anything else is 400). A device may set its own
+**once**, while it has none: `PUT /api/auth/me/person {"person":"G"}` (409 once
+set) -- so a child cannot switch their phone to a sibling and remove the sibling's
+votes. A stored key config no longer has reads as not set. Single-user mode
+reports `anonymous`.
 
 Shopping is one session per week, keyed by the week's first day, one file per
 month of the week's first day (`data/shopping/2026/2026-10.yaml`); an old year file
@@ -287,7 +311,7 @@ the SVGs and re-run the script; the outputs are committed.
 /menu/week         the main view
 /menu/multi-week   drag-and-drop across several weeks
 /menu/list         tree/list grouped by month and week
-/menu/votes        rate the lunches, one named person at a time
+/menu/votes        rate the lunches, as the device's person
 /shopping          part 2
 ```
 
@@ -298,12 +322,30 @@ Section first, then view. API routes mirror it: `/api/menu/...`, `/api/shopping/
 today over the last 365 days, plus older lunches with votes and dishes voted from
 a lunch; eating-out meals and `DishTitles.IsPlaceholder` titles -- Restes,
 Tartines, WOLT, "?" -- left out; one row per dish key with timesServed,
-lastServed, average, count, byPerson). Votes there are always named (no Anonyme;
-the person is the star control's remembered voter) and go through the ordinary
-`POST /api/menu/votes`, so they replace. `LunchDishOrder` sorts for the person:
-rated 3 and up first (best first), then unrated (overall average, then most
-served), then rated 1-2. The order is set on load and on a person change, never
-after a tap; a Re-sort button appears instead.
+lastServed, average, count, byPerson, anonymous). Who votes comes from the device:
+
+- **person set** (G): no selector; each row shows G's own stars (a tap votes
+  through `POST /api/menu/votes`, so it replaces) and, when rated, an x to remove
+  the rating after an inline confirm.
+- **anonymous**: a G / A / O / C / Anonyme bar, Anonyme selected on every load
+  (never remembered, so the next person does not vote as the last). Anonyme votes
+  are appended; a named pick votes like a named vote. With Anonyme there is no own
+  rating: the stars show what was just given, totals always show, no filter, and
+  the sort ranks by the overall average. A shared device cannot remove a named
+  vote (the server rule), unless it is an admin.
+- **not set**: a one-time "who uses this device?" card (G, A, O, C, Anonyme) that
+  calls `PUT /api/auth/me/person`.
+
+A "Show totals" switch adds average, count, each person's rating and the anonymous
+count; on an admin device the anonymous count opens the dish's anonymous votes
+(stars, day) with a two-tap delete each. Filter (All / Rated / Not rated, against
+the voter's own votes), sort (descending / ascending) and the totals switch are
+remembered per device (localStorage `kitchencore.votes.*`). `LunchDishOrder.For`
+holds the rule: by the voter's rating, ties by overall average then times served
+in the same direction, then title; dishes the voter has not rated come **after**
+the rated ones in both directions, best average and most served first. The order
+is set on load and on any control or voter change, never after a tap (a row does
+not jump away under a finger); a Re-sort button appears instead.
 
 ## Shopping (part 2, already shaping part 1)
 

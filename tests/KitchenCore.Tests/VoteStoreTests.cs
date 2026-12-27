@@ -286,6 +286,76 @@ public class VoteStoreTests
         Assert.Equal(1, tartiflette.Anonymous.Count);
     }
 
+    [Fact]
+    public async Task Removing_a_named_vote_takes_that_persons_votes_for_the_dish_and_nothing_else()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+
+        await VoteAsync(scenario, "Chili", 2, "G", today: new DateOnly(2026, 12, 1));
+        await VoteAsync(scenario, "Chili", 4, "A");
+        await VoteAsync(scenario, "Chili", 3, null);
+        await VoteAsync(scenario, "Gratin", 5, "G");
+
+        // A further one by G left by hand-editing goes too; one that never counted stays.
+        File.AppendAllText(scenario.Paths.VotesFile, "  - dish: chili\n    stars: 5\n    by: g\n  - dish: Chili\n    stars: 9\n    by: G\n");
+
+        var result = await scenario.Votes.RemoveNamedAsync("CHILI", "G");
+
+        Assert.True(result.Success);
+        Assert.Equal(2, result.Removed);
+
+        var chili = Assert.Single(scenario.Votes.Ratings("Chili"));
+        Assert.Equal(2, chili.Count);
+        Assert.False(chili.ByPerson.ContainsKey("G"));
+        Assert.Equal(1, chili.ByPerson["A"].Count);
+        Assert.Equal(1, chili.Anonymous.Count);
+        Assert.Single(scenario.Votes.Ratings("Gratin"));
+        Assert.Contains(scenario.Votes.Records(), r => r.Stars == "9");
+
+        // Nothing left to remove: said, not an error.
+        Assert.Equal(0, (await scenario.Votes.RemoveNamedAsync("Chili", "G")).Removed);
+    }
+
+    [Fact]
+    public async Task Anonymous_votes_are_listed_with_their_ordinal_and_removed_only_when_the_guard_still_matches()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+
+        await VoteAsync(scenario, "Chili", 4, "G");
+        await VoteAsync(scenario, "Chili", 2, null, meal: new DateOnly(2026, 12, 11), slot: "lunch", today: new DateOnly(2026, 12, 12));
+        await VoteAsync(scenario, "Gratin", 5, null);
+        await VoteAsync(scenario, "chilis", 5, null);
+
+        var listed = scenario.Votes.AnonymousVotes("Chili");
+
+        Assert.Equal([1, 3], listed.Select(v => v.Ordinal));
+        Assert.Equal(2, listed[0].Stars);
+        Assert.Equal(new DateOnly(2026, 12, 12), listed[0].At);
+        Assert.Equal(new DateOnly(2026, 12, 11), listed[0].Meal);
+        Assert.Equal("lunch", listed[0].Slot);
+
+        // A stale guard -- wrong stars, wrong day, another dish, a named vote's
+        // place, past the end -- removes nothing.
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(1, "Chili", 3, new DateOnly(2026, 12, 12))).Removed);
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(1, "Chili", 2, Today)).Removed);
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(1, "Gratin", 2, new DateOnly(2026, 12, 12))).Removed);
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(0, "Chili", 4, Today)).Removed);
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(9, "Chili", 2, Today)).Removed);
+        Assert.Equal(4, scenario.Votes.Records().Count);
+
+        var removed = await scenario.Votes.RemoveAnonymousAsync(1, "chili", 2, new DateOnly(2026, 12, 12));
+        Assert.Equal(1, removed.Removed);
+
+        // The file moved up: the old ordinal 3 is now 2, and the old address is stale.
+        Assert.Equal([2], scenario.Votes.AnonymousVotes("Chili").Select(v => v.Ordinal));
+        Assert.Equal(0, (await scenario.Votes.RemoveAnonymousAsync(3, "Chili", 5, Today)).Removed);
+        Assert.Equal(1, (await scenario.Votes.RemoveAnonymousAsync(2, "Chili", 5, Today)).Removed);
+
+        var chili = Assert.Single(scenario.Votes.Ratings("Chili"));
+        Assert.Equal(1, chili.Count);
+        Assert.Equal(1, chili.ByPerson["G"].Count);
+    }
+
     private static async Task<VoteWriteResult> VoteAsync(
         FixtureScenario scenario,
         string title,

@@ -64,6 +64,7 @@ public sealed class LunchDishesView(MenuStore menu, VoteStore votes)
                         Average = rating?.Average ?? 0,
                         Count = rating?.Count ?? 0,
                         ByPerson = rating?.ByPerson ?? [],
+                        Anonymous = rating?.Anonymous ?? new VoteTally(),
                     };
                 })
                 .OrderBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase),

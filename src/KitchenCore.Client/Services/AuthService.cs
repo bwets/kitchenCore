@@ -93,6 +93,29 @@ public sealed class AuthService(HttpClient http, IJSRuntime js)
         return true;
     }
 
+    /// <summary>
+    /// The device says who uses it: a configured person's key or
+    /// <see cref="DevicePersons.Anonymous"/>. Taken only while it has none; the
+    /// identity is re-read either way, so a refusal shows what is set.
+    /// </summary>
+    public async Task<bool> ClaimPersonAsync(string person)
+    {
+        bool taken;
+
+        try
+        {
+            var response = await http.PutAsJsonAsync("api/auth/me/person", new DevicePersonClaim { Person = person });
+            taken = response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            taken = false;
+        }
+
+        await RefreshAsync();
+        return taken;
+    }
+
     /// <summary>Forgets this device's token. Used to re-request under a new name.</summary>
     public async Task SignOutAsync()
     {

@@ -100,6 +100,11 @@ admin approves it, and each device gets a role per section:
 The first admin exists via a one-time `adminBootstrapCode` in `config/app.yaml`.
 Only the SHA-256 of a device token is ever stored.
 
+A device can also be tied to a **person** (one of the family's initials), or to
+**Anonymous** for a shared device such as the kitchen tablet. The admin sets it in
+the Admin page; a device with none is asked once, on the Votes page, and after that
+only an admin can change it.
+
 ## The data format
 
 ```yaml
@@ -129,9 +134,13 @@ family member's initial or anonymously: the device that voted is never recorded,
 and votes are committed to git under a neutral name, never a device's. A vote under
 a name replaces that person's earlier rating of the dish; anonymous votes add up.
 The **Votes** page (`/menu/votes`) lists the lunches served over the last year (and
-older ones already rated), without leftovers, sandwiches or meals out, for one
-family member at a time: their favourites first, then what they have not rated,
-then what they like least, each with how often and when it was last served.
+older ones already rated), without leftovers, sandwiches or meals out, each with
+how often and when it was last served. It votes as the device's person and shows
+their own stars; they can take a rating back. A switch adds the totals (average,
+count, each person's rating), a filter shows all, rated or not-rated dishes, and a
+sort puts their best or their worst first (dishes they have not rated always come
+last). A shared (Anonymous) device keeps a G / A / O / C / Anonymous bar, Anonymous
+by default. An admin can also see and remove a dish's anonymous votes one by one.
 
 The reader is deliberately more forgiving than the writer: it copes with a
 repeated slot key, a stray date format, or a file somebody made a mess of, and

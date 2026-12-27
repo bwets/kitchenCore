@@ -75,5 +75,9 @@ public sealed class DeviceContext(IHttpContextAccessor accessor, DeviceStore dev
             ["menu"] = SectionRole.Editor,
             ["shopping"] = SectionRole.Editor,
         },
+
+        // Nobody to ask "who are you" on behalf of, and no device to store an
+        // answer on: the votes page offers the voter choice, Anonymous first.
+        Person = DevicePersons.Anonymous,
     };
 }

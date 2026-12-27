@@ -13,6 +13,15 @@ public sealed class DeviceSettings(IJSRuntime js)
 
     public const string MenuArticlesKey = "kitchencore.shopping.menuArticles";
 
+    /// <summary>The lunch votes page: "on" shows the totals beside the person's own stars.</summary>
+    public const string VotesTotalsKey = "kitchencore.votes.totals";
+
+    /// <summary>The lunch votes page's filter, a <see cref="KitchenCore.Shared.LunchDishFilter"/> name.</summary>
+    public const string VotesFilterKey = "kitchencore.votes.filter";
+
+    /// <summary>The lunch votes page's sort: "asc", or nothing for descending.</summary>
+    public const string VotesSortKey = "kitchencore.votes.sort";
+
     public async Task<string?> GetAsync(string key)
     {
         try

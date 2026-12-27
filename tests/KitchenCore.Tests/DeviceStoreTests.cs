@@ -183,4 +183,86 @@ public class DeviceStoreTests
         Assert.DoesNotContain(granted.Token, summary.Id, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(12, summary.Id.Length);
     }
+
+    [Fact]
+    public async Task An_admin_sets_a_devices_person_to_someone_anonymous_or_nothing()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+        scenario.ClearDevices();
+        var name = Name;
+        var devices = StoreFor(scenario);
+
+        var granted = await devices.RegisterAsync(new AccessRequest { Name = name });
+        var id = devices.List().Single(d => d.Name == name).Id;
+
+        Assert.Null(devices.Identify(granted.Token).Person);
+
+        // Matched without case, stored as config spells it.
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "o" }));
+        Assert.Equal("O", devices.Identify(granted.Token).Person);
+        Assert.Equal("O", devices.List().Single(d => d.Id == id).Person);
+        Assert.Contains("person: O", File.ReadAllText(scenario.Paths.DevicesFile));
+
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "Anonymous" }));
+        Assert.Equal(DevicePersons.Anonymous, devices.Identify(granted.Token).Person);
+
+        // Null leaves it; something that is not a person leaves it too.
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Approved = true }));
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "Zed" }));
+        Assert.Equal(DevicePersons.Anonymous, devices.Identify(granted.Token).Person);
+
+        // Empty clears it: the device is asked again.
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "" }));
+        Assert.Null(devices.Identify(granted.Token).Person);
+        Assert.DoesNotContain("person:", File.ReadAllText(scenario.Paths.DevicesFile));
+    }
+
+    [Fact]
+    public async Task A_device_sets_its_own_person_once_and_then_only_an_admin_changes_it()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+        scenario.ClearDevices();
+        var name = Name;
+        var devices = StoreFor(scenario);
+
+        var granted = await devices.RegisterAsync(new AccessRequest { Name = name });
+        var id = devices.List().Single(d => d.Name == name).Id;
+
+        Assert.Equal(PersonClaimResult.Invalid, await devices.ClaimPersonAsync(granted.Token, "Zed"));
+        Assert.Equal(PersonClaimResult.Invalid, await devices.ClaimPersonAsync(granted.Token, " "));
+        Assert.Equal(PersonClaimResult.Unknown, await devices.ClaimPersonAsync("not-a-token", "G"));
+        Assert.Null(devices.Identify(granted.Token).Person);
+
+        Assert.Equal(PersonClaimResult.Set, await devices.ClaimPersonAsync(granted.Token, "c"));
+        Assert.Equal("C", devices.Identify(granted.Token).Person);
+
+        // Once set, the device cannot switch to someone else, nor to anonymous.
+        Assert.Equal(PersonClaimResult.AlreadySet, await devices.ClaimPersonAsync(granted.Token, "G"));
+        Assert.Equal(PersonClaimResult.AlreadySet, await devices.ClaimPersonAsync(granted.Token, DevicePersons.Anonymous));
+        Assert.Equal("C", devices.Identify(granted.Token).Person);
+
+        // The admin can; and an admin clearing it lets the device say again.
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "G" }));
+        Assert.Equal("G", devices.Identify(granted.Token).Person);
+        Assert.True(await devices.UpdateAsync(id, new DeviceUpdate { Person = "" }));
+        Assert.Equal(PersonClaimResult.Set, await devices.ClaimPersonAsync(granted.Token, DevicePersons.Anonymous));
+        Assert.Equal(DevicePersons.Anonymous, devices.Identify(granted.Token).Person);
+    }
+
+    [Fact]
+    public async Task A_person_config_no_longer_has_reads_as_not_set_and_may_be_said_again()
+    {
+        using var scenario = FixtureScenario.Open("empty");
+        scenario.ClearDevices();
+        var name = Name;
+        var devices = StoreFor(scenario);
+
+        var granted = await devices.RegisterAsync(new AccessRequest { Name = name });
+        var text = File.ReadAllText(scenario.Paths.DevicesFile).Replace("approved: false", "approved: false\n    person: Zed");
+        File.WriteAllText(scenario.Paths.DevicesFile, text);
+
+        Assert.Null(devices.Identify(granted.Token).Person);
+        Assert.Equal(PersonClaimResult.Set, await devices.ClaimPersonAsync(granted.Token, "A"));
+        Assert.Equal("A", devices.Identify(granted.Token).Person);
+    }
 }
